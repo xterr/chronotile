@@ -41,3 +41,4 @@ src-tauri/gen/schemas
 .omo/
 .playwright-mcp/
 .tmp/
+.ocprofile
