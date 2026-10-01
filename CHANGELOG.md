@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here.
 
+## [1.1.0] - 2026-10-01
+
+### Features
+
+- Add claude code as a data source with a combined view
+
+### Miscellaneous
+
+- Release 1.0.1
+
 ## [1.0.1] - 2026-08-26
 
 ### Miscellaneous
