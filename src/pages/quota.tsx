@@ -41,14 +41,14 @@ function useNow(intervalMs: number): number {
 }
 
 export function QuotaPage() {
-  const { activePath } = useDashboard()
+  const { activePaths } = useDashboard()
   const now = useNow(30_000)
   const { costMode, quotaWindowHours } = useSettings().settings
-  const enabled = activePath !== null
+  const enabled = activePaths.length > 0
 
   const quota = useQuery({
-    queryKey: ["quota", activePath, quotaWindowHours],
-    queryFn: () => api.quota(activePath ? [activePath] : [], quotaWindowHours),
+    queryKey: ["quota", activePaths, quotaWindowHours],
+    queryFn: () => api.quota(activePaths, quotaWindowHours),
     enabled,
     // The active window moves in real time, so this is the one view that is
     // wrong the moment it stops refreshing.
@@ -60,7 +60,8 @@ export function QuotaPage() {
   const reference = report?.referenceTokens ?? 0
   const used = active?.tokens ?? 0
   const fraction = reference > 0 ? used / reference : 0
-  const projectedFraction = reference > 0 ? (report?.projectedTokens ?? 0) / reference : 0
+  const projectedFraction =
+    reference > 0 ? (report?.projectedTokens ?? 0) / reference : 0
   const warn = report ? projectedFraction >= report.warnFraction : false
 
   const cost = (window: { cost: number; costEstimated: number }) =>
@@ -72,8 +73,8 @@ export function QuotaPage() {
         <CardHeader>
           <CardTitle>No recent activity</CardTitle>
           <CardDescription>
-            Rolling windows are built from the last two weeks of messages. Use
-            opencode and this fills in.
+            Rolling windows are built from the last two weeks of messages. Keep
+            using your agent and this fills in.
           </CardDescription>
         </CardHeader>
       </Card>
@@ -117,10 +118,10 @@ export function QuotaPage() {
             </span>
           ) : null}
           <span className="text-xs text-muted-foreground">
-            opencode does not record plan limits, so the bar is measured against
-            your own busiest window — not a quota. Pay-as-you-go API keys have no
-            rolling window at all; this is then simply how hard you have been
-            going.
+            Neither opencode nor Claude Code records plan limits, so the bar is
+            measured against your own busiest window — not a quota.
+            Pay-as-you-go API keys have no rolling window at all; this is then
+            simply how hard you have been going.
           </span>
         </CardContent>
       </Card>
@@ -128,8 +129,16 @@ export function QuotaPage() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard
           label="Burn rate"
-          value={report ? `${formatTokens(Math.round(report.burnTokensPerMin))}/min` : null}
-          hint={report ? `${formatCost(report.burnCostPerMin * 60)} per hour` : undefined}
+          value={
+            report
+              ? `${formatTokens(Math.round(report.burnTokensPerMin))}/min`
+              : null
+          }
+          hint={
+            report
+              ? `${formatCost(report.burnCostPerMin * 60)} per hour`
+              : undefined
+          }
         />
         <StatCard
           label="Projected this window"
@@ -164,11 +173,14 @@ export function QuotaPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="flex items-end gap-1 h-32">
+          <div className="flex h-32 items-end gap-1">
             {(report?.windows ?? []).map((window) => {
               const height =
                 reference > 0
-                  ? Math.max(2, Math.min(100, (window.tokens / reference) * 100))
+                  ? Math.max(
+                      2,
+                      Math.min(100, (window.tokens / reference) * 100)
+                    )
                   : 2
               return (
                 <div

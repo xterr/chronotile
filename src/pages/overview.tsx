@@ -70,11 +70,11 @@ const tokenConfig = {
 } satisfies ChartConfig
 
 export function OverviewPage() {
-  const { rangeArgs, activePath, range, anchor, selectedProject } =
+  const { rangeArgs, activePaths, range, anchor, selectedProject } =
     useDashboard()
   const { settings } = useSettings()
   const costMode = settings.costMode
-  const enabled = activePath !== null
+  const enabled = activePaths.length > 0
   const overview = useQuery({
     queryKey: ["overview", rangeArgs],
     queryFn: () => api.overview(rangeArgs),
@@ -110,14 +110,14 @@ export function OverviewPage() {
 
   const heatmapArgs = useMemo<RangeArgs>(() => {
     const args: RangeArgs = {
-      dbPaths: activePath ? [activePath] : [],
+      dbPaths: activePaths,
       from: heatmapWindowStart(anchor).getTime(),
     }
     if (selectedProject) {
       args.project = selectedProject
     }
     return args
-  }, [activePath, anchor, selectedProject])
+  }, [activePaths, anchor, selectedProject])
   const heatmap = useQuery({
     queryKey: ["dailySeries", heatmapArgs],
     queryFn: () => api.dailySeries(heatmapArgs),

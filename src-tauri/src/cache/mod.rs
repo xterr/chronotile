@@ -1,3 +1,4 @@
+pub mod claude_code;
 pub mod ingest;
 pub mod migrations;
 pub mod read;

@@ -6,13 +6,13 @@ use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 
 const BATCH_SIZE: usize = 20_000;
-const PENDING_MAX_AGE_MS: i64 = 24 * 3_600_000;
+pub(crate) const PENDING_MAX_AGE_MS: i64 = 24 * 3_600_000;
 
 /// How much per-message detail the quota view keeps. Long enough to cover a
 /// weekly limit with room to spare; everything older is served by the day-grain
 /// facts, so retaining more would grow the cache for no visible benefit.
 pub const SAMPLE_RETENTION_DAYS: i64 = 14;
-const SAMPLE_RETENTION_MS: i64 = SAMPLE_RETENTION_DAYS * 24 * 3_600_000;
+pub(crate) const SAMPLE_RETENTION_MS: i64 = SAMPLE_RETENTION_DAYS * 24 * 3_600_000;
 
 const MSG_PROJECTION: &str = "SELECT id, session_id, time_created, \
   COALESCE(json_extract(data,'$.role'),''), \
@@ -90,26 +90,27 @@ struct PartRow {
 }
 
 #[derive(Default)]
-struct MsgAgg {
-    project_id: String,
-    cost: f64,
-    tokens: [i64; 5],
-    msgs: i64,
-    min_ts: i64,
-    max_ts: i64,
+pub(crate) struct MsgAgg {
+    pub(crate) project_id: String,
+    pub(crate) cost: f64,
+    /// input, output, reasoning, cache read, cache write, of which 1h cache write
+    pub(crate) tokens: [i64; 6],
+    pub(crate) msgs: i64,
+    pub(crate) min_ts: i64,
+    pub(crate) max_ts: i64,
 }
 
 #[derive(PartialEq, Eq, Hash)]
-struct MsgKey {
-    day: String,
-    session_id: String,
-    provider: String,
-    model_id: String,
-    variant: String,
-    agent: String,
+pub(crate) struct MsgKey {
+    pub(crate) day: String,
+    pub(crate) session_id: String,
+    pub(crate) provider: String,
+    pub(crate) model_id: String,
+    pub(crate) variant: String,
+    pub(crate) agent: String,
 }
 
-struct RateSample {
+pub(crate) struct RateSample {
     day: String,
     provider: String,
     model_id: String,
@@ -119,51 +120,52 @@ struct RateSample {
 }
 
 #[derive(Default)]
-struct ToolAgg {
-    calls: i64,
-    completed: i64,
-    errors: i64,
-    total_duration: f64,
+pub(crate) struct ToolAgg {
+    pub(crate) calls: i64,
+    pub(crate) completed: i64,
+    pub(crate) errors: i64,
+    pub(crate) total_duration: f64,
 }
 
 #[derive(Default)]
-struct SkillAgg {
-    via_task: i64,
-    direct: i64,
-    min_ts: i64,
-    max_ts: i64,
+pub(crate) struct SkillAgg {
+    pub(crate) via_task: i64,
+    pub(crate) direct: i64,
+    pub(crate) min_ts: i64,
+    pub(crate) max_ts: i64,
 }
 
 #[derive(PartialEq, Eq, Hash)]
-struct SkillKey {
-    day: String,
-    skill: String,
-    session_id: String,
-    project_id: String,
+pub(crate) struct SkillKey {
+    pub(crate) day: String,
+    pub(crate) skill: String,
+    pub(crate) session_id: String,
+    pub(crate) project_id: String,
 }
 
-struct UsageSample {
-    msg_id: String,
-    ts: i64,
-    provider: String,
-    model_id: String,
-    cost: f64,
-    tokens: [i64; 4],
+pub(crate) struct UsageSample {
+    pub(crate) msg_id: String,
+    pub(crate) ts: i64,
+    pub(crate) provider: String,
+    pub(crate) model_id: String,
+    pub(crate) cost: f64,
+    /// input, output, cache read, cache write, of which 1h cache write
+    pub(crate) tokens: [i64; 5],
 }
 
 #[derive(Default)]
-struct FileAgg {
-    reads: i64,
-    edits: i64,
-    writes: i64,
+pub(crate) struct FileAgg {
+    pub(crate) reads: i64,
+    pub(crate) edits: i64,
+    pub(crate) writes: i64,
 }
 
 /// Failure text is truncated before it becomes part of a primary key: some
 /// errors embed a whole response body, and the point is to group recurring
 /// failures, not to archive every byte of one.
-const ERROR_TEXT_LIMIT: usize = 200;
+pub(crate) const ERROR_TEXT_LIMIT: usize = 200;
 
-fn clip(text: &str, limit: usize) -> String {
+pub(crate) fn clip(text: &str, limit: usize) -> String {
     let trimmed = text.trim();
     match trimmed.char_indices().nth(limit) {
         Some((at, _)) => trimmed[..at].to_string(),
@@ -171,7 +173,7 @@ fn clip(text: &str, limit: usize) -> String {
     }
 }
 
-fn input_hash(tool: &str, input: &str) -> i64 {
+pub(crate) fn input_hash(tool: &str, input: &str) -> i64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     tool.hash(&mut hasher);
@@ -180,21 +182,21 @@ fn input_hash(tool: &str, input: &str) -> i64 {
 }
 
 #[derive(Default)]
-struct Batch {
-    samples: Vec<UsageSample>,
-    errors: HashMap<(String, String, String, String, String), i64>,
-    files: HashMap<(String, String, String), FileAgg>,
-    tool_calls: HashMap<(String, String, i64), (String, String, i64)>,
-    messages: HashMap<MsgKey, MsgAgg>,
-    prompts: HashMap<(String, String), i64>,
-    hourly: HashMap<(String, u8, String), i64>,
-    tools: HashMap<(String, String, String), ToolAgg>,
-    skills: HashMap<SkillKey, SkillAgg>,
-    events: HashMap<(String, String, String), i64>,
-    durations: Vec<(String, String, String, f64)>,
-    rates: Vec<RateSample>,
-    pending_add: Vec<(String, String, i64)>,
-    pending_del: Vec<(String, String)>,
+pub(crate) struct Batch {
+    pub(crate) samples: Vec<UsageSample>,
+    pub(crate) errors: HashMap<(String, String, String, String, String), i64>,
+    pub(crate) files: HashMap<(String, String, String), FileAgg>,
+    pub(crate) tool_calls: HashMap<(String, String, i64), (String, String, i64)>,
+    pub(crate) messages: HashMap<MsgKey, MsgAgg>,
+    pub(crate) prompts: HashMap<(String, String), i64>,
+    pub(crate) hourly: HashMap<(String, u8, String), i64>,
+    pub(crate) tools: HashMap<(String, String, String), ToolAgg>,
+    pub(crate) skills: HashMap<SkillKey, SkillAgg>,
+    pub(crate) events: HashMap<(String, String, String), i64>,
+    pub(crate) durations: Vec<(String, String, String, f64)>,
+    pub(crate) rates: Vec<RateSample>,
+    pub(crate) pending_add: Vec<(String, String, i64)>,
+    pub(crate) pending_del: Vec<(String, String)>,
 }
 
 fn project_of(projects: &HashMap<String, String>, session_id: &str) -> String {
@@ -204,7 +206,7 @@ fn project_of(projects: &HashMap<String, String>, session_id: &str) -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-fn local_day_hour(ms: i64) -> (String, u8) {
+pub(crate) fn local_day_hour(ms: i64) -> (String, u8) {
     let dt = Local
         .timestamp_millis_opt(ms)
         .single()
@@ -288,7 +290,7 @@ fn ingest_message(
             provider: row.provider.clone(),
             model_id: row.model_id.clone(),
             cost: row.cost,
-            tokens: [row.tokens[0], row.tokens[1], row.tokens[3], row.tokens[4]],
+            tokens: [row.tokens[0], row.tokens[1], row.tokens[3], row.tokens[4], 0],
         });
     }
     let key = MsgKey {
@@ -356,6 +358,18 @@ fn record_skill_use(
     skill: &str,
     via_task: bool,
 ) {
+    record_skill(batch, &row.session_id, row.time_created, day, project, skill, via_task);
+}
+
+pub(crate) fn record_skill(
+    batch: &mut Batch,
+    session_id: &str,
+    ts: i64,
+    day: &str,
+    project: &str,
+    skill: &str,
+    via_task: bool,
+) {
     let skill = skill.trim();
     if skill.is_empty() {
         return;
@@ -365,7 +379,7 @@ fn record_skill_use(
         .entry(SkillKey {
             day: day.to_string(),
             skill: skill.to_string(),
-            session_id: row.session_id.clone(),
+            session_id: session_id.to_string(),
             project_id: project.to_string(),
         })
         .or_default();
@@ -375,11 +389,11 @@ fn record_skill_use(
         agg.direct += 1;
     }
     if agg.min_ts == 0 {
-        agg.min_ts = row.time_created;
-        agg.max_ts = row.time_created;
+        agg.min_ts = ts;
+        agg.max_ts = ts;
     }
-    agg.min_ts = agg.min_ts.min(row.time_created);
-    agg.max_ts = agg.max_ts.max(row.time_created);
+    agg.min_ts = agg.min_ts.min(ts);
+    agg.max_ts = agg.max_ts.max(ts);
 }
 
 fn ingest_skills(row: &PartRow, day: &str, project: &str, batch: &mut Batch) {
@@ -522,22 +536,29 @@ fn ingest_part(
 
 fn flush(cache: &Connection, source_id: i64, batch: &mut Batch) -> Result<(), String> {
     let tx = cache.unchecked_transaction().map_err(|e| e.to_string())?;
+    write_batch(&tx, source_id, batch)?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+/// Writes a batch inside a transaction the caller owns, so an adapter can commit
+/// its own ingest state (offsets, seen messages) atomically with the facts.
+pub(crate) fn write_batch(tx: &Connection, source_id: i64, batch: &mut Batch) -> Result<(), String> {
     {
         let mut stmt = tx.prepare_cached(
-            "INSERT INTO fact_messages (source_id, day, session_id, provider, model_id, variant, agent, project_id, cost, tok_input, tok_output, tok_reasoning, tok_cache_read, tok_cache_write, msgs, min_ts, max_ts) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17) \
+            "INSERT INTO fact_messages (source_id, day, session_id, provider, model_id, variant, agent, project_id, cost, tok_input, tok_output, tok_reasoning, tok_cache_read, tok_cache_write, msgs, min_ts, max_ts, tok_cache_write_1h) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18) \
              ON CONFLICT(source_id, day, session_id, provider, model_id, variant, agent) DO UPDATE SET \
              cost = cost + excluded.cost, tok_input = tok_input + excluded.tok_input, \
              tok_output = tok_output + excluded.tok_output, tok_reasoning = tok_reasoning + excluded.tok_reasoning, \
              tok_cache_read = tok_cache_read + excluded.tok_cache_read, tok_cache_write = tok_cache_write + excluded.tok_cache_write, \
-             msgs = msgs + excluded.msgs, min_ts = MIN(min_ts, excluded.min_ts), max_ts = MAX(max_ts, excluded.max_ts)",
+             tok_cache_write_1h = tok_cache_write_1h + excluded.tok_cache_write_1h, msgs = msgs + excluded.msgs, min_ts = MIN(min_ts, excluded.min_ts), max_ts = MAX(max_ts, excluded.max_ts)",
         ).map_err(|e| e.to_string())?;
         for (key, agg) in batch.messages.drain() {
             stmt.execute(rusqlite::params![
                 source_id, key.day, key.session_id, key.provider, key.model_id, key.variant,
                 key.agent, agg.project_id, agg.cost,
                 agg.tokens[0], agg.tokens[1], agg.tokens[2], agg.tokens[3], agg.tokens[4],
-                agg.msgs, agg.min_ts, agg.max_ts,
+                agg.msgs, agg.min_ts, agg.max_ts, agg.tokens[5],
             ])
             .map_err(|e| e.to_string())?;
         }
@@ -662,12 +683,12 @@ fn flush(cache: &Connection, source_id: i64, batch: &mut Batch) -> Result<(), St
         let mut stmt = tx
             .prepare_cached(
                 "INSERT INTO usage_sample (source_id, msg_id, ts, provider, model_id, cost, \
-                 tok_input, tok_output, tok_cache_read, tok_cache_write) \
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) \
+                 tok_input, tok_output, tok_cache_read, tok_cache_write, tok_cache_write_1h) \
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) \
                  ON CONFLICT(source_id, msg_id) DO UPDATE SET \
                  cost = excluded.cost, tok_input = excluded.tok_input, \
                  tok_output = excluded.tok_output, tok_cache_read = excluded.tok_cache_read, \
-                 tok_cache_write = excluded.tok_cache_write",
+                 tok_cache_write = excluded.tok_cache_write, tok_cache_write_1h = excluded.tok_cache_write_1h",
             )
             .map_err(|e| e.to_string())?;
         for sample in batch.samples.drain(..) {
@@ -682,6 +703,7 @@ fn flush(cache: &Connection, source_id: i64, batch: &mut Batch) -> Result<(), St
                 sample.tokens[1],
                 sample.tokens[2],
                 sample.tokens[3],
+                sample.tokens[4],
             ])
             .map_err(|e| e.to_string())?;
         }
@@ -703,7 +725,7 @@ fn flush(cache: &Connection, source_id: i64, batch: &mut Batch) -> Result<(), St
                 .map_err(|e| e.to_string())?;
         }
     }
-    tx.commit().map_err(|e| e.to_string())
+    Ok(())
 }
 
 fn load_projects(
@@ -950,6 +972,9 @@ fn scan_table(
 }
 
 pub fn refresh_source(manager: &CacheManager, path: &str) -> Result<u64, String> {
+    if crate::db::is_claude_code(path) {
+        return crate::cache::claude_code::refresh_source(manager, path);
+    }
     let cache = manager.open()?;
     let source_id = manager.source_id(&cache, path)?;
     let source = db::open_readonly(path)?;

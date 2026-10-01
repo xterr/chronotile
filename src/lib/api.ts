@@ -31,12 +31,16 @@ export interface Profile {
   id: string
   name: string
   path: string
+  /** `opencode` for a SQLite database, `claude-code` for a transcripts folder. */
+  kind: SourceKind
   isDefault: boolean
   sizeBytes: number
   sessions: number
   firstActivity: number | null
   lastActivity: number | null
 }
+
+export type SourceKind = "opencode" | "claude-code"
 
 export interface TokenTotals {
   input: number
@@ -100,6 +104,7 @@ export interface ProjectStat {
   tokens: TokenTotals
   messages: number
   sessions: number
+  isDirectory: boolean
 }
 
 export interface HourlyCell {
@@ -208,6 +213,9 @@ export interface SessionRow {
   childCount: number
   children: SessionRow[]
   hasMoreChildren: boolean
+  /** The source the row came from; transcripts are read from it. */
+  sourcePath: string
+  sourceKind: SourceKind
 }
 
 export interface SessionPage {
@@ -227,6 +235,7 @@ export interface ProjectOption {
   projectId: string
   name: string
   worktree: string
+  isDirectory: boolean
 }
 
 export interface SourceStatus {
@@ -292,6 +301,8 @@ export interface SessionDetailPage {
   messages: MessageView[]
   total: number
   hasMore: boolean
+  /** Why the transcript cannot be shown, when the session is known but its file is gone. */
+  unavailable: string | null
 }
 
 export interface MessageView {

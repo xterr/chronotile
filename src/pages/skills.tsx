@@ -36,8 +36,8 @@ const loadsConfig = {
 const TOP_SKILLS = 15
 
 export function SkillsPage() {
-  const { rangeArgs, activePath } = useDashboard()
-  const enabled = activePath !== null
+  const { rangeArgs, activePaths } = useDashboard()
+  const enabled = activePaths.length > 0
   const skills = useQuery({
     queryKey: ["skillStats", rangeArgs],
     queryFn: () => api.skillStats(rangeArgs),

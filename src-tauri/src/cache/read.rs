@@ -30,7 +30,7 @@ pub fn resolve_source(conn: &Connection, path: &str) -> Option<i64> {
     .ok()
 }
 
-type DayParams<'a> = (i64, &'a str, &'a str, Option<&'a str>);
+type DayParams<'a> = (&'a str, &'a str, &'a str, Option<&'a str>);
 
 struct Money {
     reported: f64,
@@ -58,10 +58,14 @@ fn read_money(row: &rusqlite::Row, offset: usize) -> rusqlite::Result<(Money, To
 /// variant enables thinking. Recomputing metered rows without them reproduces
 /// opencode's own reported totals to the cent, which is the invariant that makes
 /// the estimate comparable to the reported figure.
+///
+/// One-hour cache writes (recorded by Claude Code only) bill at 2x input instead
+/// of the five-minute rate models.dev lists, so they carry the difference on top.
 const COST_EST: &str = "COALESCE(SUM((f.tok_input * COALESCE(p.input,0) \
     + f.tok_output * COALESCE(p.output,0) \
     + f.tok_cache_read * COALESCE(p.cache_read,0) \
-    + f.tok_cache_write * COALESCE(p.cache_write,0)) / 1000000.0),0)";
+    + f.tok_cache_write * COALESCE(p.cache_write,0) \
+    + f.tok_cache_write_1h * (2 * COALESCE(p.input,0) - COALESCE(p.cache_write,0))) / 1000000.0),0)";
 
 /// What prompt caching is worth: every cache-read token would otherwise have
 /// been billed as fresh input, while every cache-write token carries a premium
@@ -70,6 +74,7 @@ const COST_EST: &str = "COALESCE(SUM((f.tok_input * COALESCE(p.input,0) \
 const CACHE_SAVINGS: &str = "COALESCE(SUM( \
     f.tok_cache_read * (COALESCE(p.input,0) - COALESCE(p.cache_read,0)) \
     - f.tok_cache_write * (COALESCE(p.cache_write,0) - COALESCE(p.input,0)) \
+    - f.tok_cache_write_1h * (2 * COALESCE(p.input,0) - COALESCE(p.cache_write,0)) \
     ) / 1000000.0, 0)";
 
 /// Prices join on the model dimension, so an unpriced model contributes zero to
@@ -77,8 +82,28 @@ const CACHE_SAVINGS: &str = "COALESCE(SUM( \
 const FACT_FROM: &str = "FROM fact_messages f LEFT JOIN model_price p \
     ON p.provider = f.provider AND p.model_id = f.model_id";
 
-const FACT_WHERE: &str = "WHERE f.source_id = ?1 AND f.day BETWEEN ?2 AND ?3 \
-    AND (?4 IS NULL OR f.project_id = ?4)";
+/// Facts from every selected source (`?1` is a JSON array of source ids) within
+/// the day range. A project is selected by its worktree path, which is the one
+/// identity opencode and Claude Code share for the same repository; the raw id
+/// is accepted too, for projects without a known worktree.
+const FACT_WHERE: &str = "WHERE f.source_id IN (SELECT value FROM json_each(?1)) \
+    AND f.day BETWEEN ?2 AND ?3 \
+    AND (?4 IS NULL OR f.project_id = ?4 OR EXISTS (SELECT 1 FROM project_dim pd \
+    WHERE pd.source_id = f.source_id AND pd.project_id = f.project_id AND pd.worktree = ?4))";
+
+/// [`FACT_WHERE`] for the other fact tables, aliased `x`.
+const SCOPE: &str = "x.source_id IN (SELECT value FROM json_each(?1)) \
+    AND x.day BETWEEN ?2 AND ?3 \
+    AND (?4 IS NULL OR x.project_id = ?4 OR EXISTS (SELECT 1 FROM project_dim pd \
+    WHERE pd.source_id = x.source_id AND pd.project_id = x.project_id AND pd.worktree = ?4))";
+
+/// The project key the dashboard filters and groups by: the worktree path when
+/// known, so one repository is one row whichever tool worked in it.
+const PROJECT_KEY: &str = "COALESCE(NULLIF(d.worktree,''), f.project_id)";
+
+/// A repository counts as a plain directory only when no source knows it as a
+/// git project: opencode's `global` sessions and Claude Code's non-git `dir:`.
+const IS_DIRECTORY: &str = "CASE WHEN f.project_id LIKE 'dir:%' OR f.project_id = 'global' THEN 1 ELSE 0 END";
 
 fn fact_sums() -> String {
     format!(
@@ -116,14 +141,14 @@ pub fn overview(conn: &Connection, params: DayParams) -> Result<Overview, String
         .map_err(|e| e.to_string())?;
     acc.prompts = conn
         .query_row(
-            "SELECT COALESCE(SUM(count),0) FROM fact_prompts WHERE source_id = ?1 AND day BETWEEN ?2 AND ?3 AND (?4 IS NULL OR project_id = ?4)",
+            &format!("SELECT COALESCE(SUM(count),0) FROM fact_prompts x WHERE {SCOPE}"),
             params,
             |r| r.get(0),
         )
         .map_err(|e| e.to_string())?;
     acc.tool_calls = conn
         .query_row(
-            "SELECT COALESCE(SUM(calls),0) FROM fact_tools WHERE source_id = ?1 AND day BETWEEN ?2 AND ?3 AND (?4 IS NULL OR project_id = ?4)",
+            &format!("SELECT COALESCE(SUM(calls),0) FROM fact_tools x WHERE {SCOPE}"),
             params,
             |r| r.get(0),
         )
@@ -171,17 +196,17 @@ fn median(values: &mut [f64]) -> Option<f64> {
 /// Label to show for each canonical agent key. Taken from the most recently
 /// used spelling, so an agent that has been renamed appears under its current
 /// name rather than whichever variant happens to sort first.
-fn agent_display(conn: &Connection, source_id: i64) -> Result<HashMap<String, String>, String> {
+fn agent_display(conn: &Connection, source_ids: &str) -> Result<HashMap<String, String>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT d.agent_raw, d.agent_key, d.display, COALESCE(MAX(f.max_ts), 0) \
              FROM agent_dim d LEFT JOIN fact_messages f \
              ON f.source_id = d.source_id AND f.agent = d.agent_raw \
-             WHERE d.source_id = ?1 GROUP BY d.agent_raw ORDER BY 4",
+             WHERE d.source_id IN (SELECT value FROM json_each(?1)) GROUP BY d.agent_raw ORDER BY 4",
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
-        .query_map([source_id], |r| {
+        .query_map([source_ids], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
@@ -269,8 +294,8 @@ fn rate_samples(conn: &Connection, params: DayParams) -> Result<RateTables, Stri
     let mut by_variant: HashMap<(String, String, String), Vec<f64>> = HashMap::new();
     let mut stmt = conn
         .prepare(
-            "SELECT provider, model_id, variant, tps FROM rate_samples \
-             WHERE source_id = ?1 AND day BETWEEN ?2 AND ?3 AND (?4 IS NULL OR project_id = ?4)",
+            &format!("SELECT provider, model_id, variant, tps FROM rate_samples x \
+             WHERE {SCOPE}"),
         )
         .map_err(|e| e.to_string())?;
     let samples = stmt
@@ -447,11 +472,11 @@ pub fn group_daily(
 pub fn project_stats(conn: &Connection, params: DayParams) -> Result<Vec<ProjectStat>, String> {
     let mut stmt = conn
         .prepare(&format!(
-            "SELECT f.project_id, COALESCE(d.name,''), COALESCE(d.worktree,''), {sums}, \
-             COALESCE(SUM(f.msgs),0), COUNT(DISTINCT f.session_id) \
+            "SELECT {PROJECT_KEY}, MAX(COALESCE(d.name,'')), MAX(COALESCE(d.worktree,'')), {sums}, \
+             COALESCE(SUM(f.msgs),0), COUNT(DISTINCT f.session_id), MIN({IS_DIRECTORY}) \
              {FACT_FROM} LEFT JOIN project_dim d \
              ON d.source_id = f.source_id AND d.project_id = f.project_id \
-             {FACT_WHERE} GROUP BY f.project_id",
+             {FACT_WHERE} GROUP BY {PROJECT_KEY}",
             sums = fact_sums()
         ))
         .map_err(|e| e.to_string())?;
@@ -467,6 +492,7 @@ pub fn project_stats(conn: &Connection, params: DayParams) -> Result<Vec<Project
                 tokens,
                 messages: row.get(10)?,
                 sessions: row.get(11)?,
+                is_directory: row.get::<_, i64>(12)? != 0,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -480,9 +506,9 @@ pub fn project_stats(conn: &Connection, params: DayParams) -> Result<Vec<Project
 pub fn hourly_activity(conn: &Connection, params: DayParams) -> Result<Vec<HourlyCell>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT CAST(strftime('%w', day) AS INTEGER), hour, SUM(count) \
-             FROM fact_hourly WHERE source_id = ?1 AND day BETWEEN ?2 AND ?3 AND (?4 IS NULL OR project_id = ?4) \
-             GROUP BY 1, 2 ORDER BY 1, 2",
+            &format!("SELECT CAST(strftime('%w', day) AS INTEGER), hour, SUM(count) \
+             FROM fact_hourly x WHERE {SCOPE} \
+             GROUP BY 1, 2 ORDER BY 1, 2"),
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
@@ -500,8 +526,8 @@ pub fn hourly_activity(conn: &Connection, params: DayParams) -> Result<Vec<Hourl
 pub fn tool_stats(conn: &Connection, params: DayParams) -> Result<Vec<ToolStat>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT tool, SUM(calls), SUM(completed), SUM(errors), SUM(total_duration_ms) \
-             FROM fact_tools WHERE source_id = ?1 AND day BETWEEN ?2 AND ?3 AND (?4 IS NULL OR project_id = ?4) GROUP BY tool",
+            &format!("SELECT tool, SUM(calls), SUM(completed), SUM(errors), SUM(total_duration_ms) \
+             FROM fact_tools x WHERE {SCOPE} GROUP BY tool"),
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
@@ -524,7 +550,7 @@ pub fn tool_stats(conn: &Connection, params: DayParams) -> Result<Vec<ToolStat>,
     let mut durations: HashMap<String, Vec<f64>> = HashMap::new();
     let mut stmt = conn
         .prepare(
-            "SELECT tool, duration_ms FROM tool_durations WHERE source_id = ?1 AND day BETWEEN ?2 AND ?3 AND (?4 IS NULL OR project_id = ?4)",
+            &format!("SELECT tool, duration_ms FROM tool_durations x WHERE {SCOPE}"),
         )
         .map_err(|e| e.to_string())?;
     let samples = stmt
@@ -548,10 +574,10 @@ pub fn tool_stats(conn: &Connection, params: DayParams) -> Result<Vec<ToolStat>,
 pub fn skill_stats(conn: &Connection, params: DayParams) -> Result<Vec<SkillStat>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT skill, SUM(via_task), SUM(direct), COUNT(DISTINCT session_id), \
+            &format!("SELECT skill, SUM(via_task), SUM(direct), COUNT(DISTINCT session_id), \
              COUNT(DISTINCT project_id), MIN(min_ts), MAX(max_ts) \
-             FROM fact_skills WHERE source_id = ?1 AND day BETWEEN ?2 AND ?3 AND (?4 IS NULL OR project_id = ?4) \
-             GROUP BY skill",
+             FROM fact_skills x WHERE {SCOPE} \
+             GROUP BY skill"),
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
@@ -583,23 +609,25 @@ pub struct ProjectOption {
     pub project_id: String,
     pub name: String,
     pub worktree: String,
+    pub is_directory: bool,
 }
 
-pub fn list_projects(conn: &Connection, source_id: i64) -> Result<Vec<ProjectOption>, String> {
+pub fn list_projects(conn: &Connection, source_ids: &str) -> Result<Vec<ProjectOption>, String> {
     let mut stmt = conn
-        .prepare(
-            "SELECT DISTINCT f.project_id, COALESCE(p.name,''), COALESCE(p.worktree,'') \
-             FROM fact_messages f LEFT JOIN project_dim p \
-             ON p.source_id = f.source_id AND p.project_id = f.project_id \
-             WHERE f.source_id = ?1 ORDER BY 3",
-        )
+        .prepare(&format!(
+            "SELECT {PROJECT_KEY}, MAX(COALESCE(d.name,'')), MAX(COALESCE(d.worktree,'')), MIN({IS_DIRECTORY}) \
+             FROM fact_messages f LEFT JOIN project_dim d \
+             ON d.source_id = f.source_id AND d.project_id = f.project_id \
+             WHERE f.source_id IN (SELECT value FROM json_each(?1)) GROUP BY {PROJECT_KEY} ORDER BY 3"
+        ))
         .map_err(|e| e.to_string())?;
     let rows = stmt
-        .query_map([source_id], |row| {
+        .query_map([source_ids], |row| {
             Ok(ProjectOption {
                 project_id: row.get(0)?,
                 name: row.get(1)?,
                 worktree: row.get(2)?,
+                is_directory: row.get::<_, i64>(3)? != 0,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -674,7 +702,7 @@ fn fold_windows(samples: &[(i64, f64, f64, i64)], window_ms: i64) -> Vec<QuotaWi
 
 pub fn quota(
     conn: &Connection,
-    source_id: i64,
+    source_ids: &str,
     now: i64,
     window_hours: i64,
 ) -> Result<QuotaReport, String> {
@@ -684,15 +712,16 @@ pub fn quota(
             "SELECT s.ts, s.cost, \
              (s.tok_input * COALESCE(p.input,0) + s.tok_output * COALESCE(p.output,0) \
               + s.tok_cache_read * COALESCE(p.cache_read,0) \
-              + s.tok_cache_write * COALESCE(p.cache_write,0)) / 1000000.0, \
+              + s.tok_cache_write * COALESCE(p.cache_write,0) \
+              + s.tok_cache_write_1h * (2 * COALESCE(p.input,0) - COALESCE(p.cache_write,0))) / 1000000.0, \
              s.tok_input + s.tok_output + s.tok_cache_read + s.tok_cache_write \
              FROM usage_sample s LEFT JOIN model_price p \
              ON p.provider = s.provider AND p.model_id = s.model_id \
-             WHERE s.source_id = ?1 ORDER BY s.ts",
+             WHERE s.source_id IN (SELECT value FROM json_each(?1)) ORDER BY s.ts",
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
-        .query_map([source_id], |r| {
+        .query_map([source_ids], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
         })
         .map_err(|e| e.to_string())?;
@@ -769,7 +798,7 @@ pub struct ContextHealth {
 /// the quota view does rather than all of history.
 pub fn context_health(
     conn: &Connection,
-    source_id: i64,
+    source_ids: &str,
     window_days: i64,
 ) -> Result<ContextHealth, String> {
     let mut stmt = conn
@@ -777,11 +806,11 @@ pub fn context_health(
             "SELECT (s.tok_input + s.tok_cache_read + s.tok_cache_write) * 1.0 / p.context \
              FROM usage_sample s JOIN model_price p \
              ON p.provider = s.provider AND p.model_id = s.model_id \
-             WHERE s.source_id = ?1 AND p.context > 0",
+             WHERE s.source_id IN (SELECT value FROM json_each(?1)) AND p.context > 0",
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
-        .query_map([source_id], |r| r.get::<_, f64>(0))
+        .query_map([source_ids], |r| r.get::<_, f64>(0))
         .map_err(|e| e.to_string())?;
     let mut used: Vec<f64> = rows
         .collect::<Result<_, _>>()
@@ -857,9 +886,9 @@ pub struct ErrorDetail {
 pub fn error_details(conn: &Connection, params: DayParams) -> Result<Vec<ErrorDetail>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT scope, name, message, SUM(count) FROM fact_errors \
-             WHERE source_id = ?1 AND day BETWEEN ?2 AND ?3 AND (?4 IS NULL OR project_id = ?4) \
-             GROUP BY scope, name, message ORDER BY 4 DESC LIMIT 100",
+            &format!("SELECT scope, name, message, SUM(count) FROM fact_errors x \
+             WHERE {SCOPE} \
+             GROUP BY scope, name, message ORDER BY 4 DESC LIMIT 100"),
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
@@ -888,10 +917,10 @@ pub struct FileStat {
 pub fn file_stats(conn: &Connection, params: DayParams) -> Result<Vec<FileStat>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT path, SUM(reads), SUM(edits), SUM(writes), SUM(reads + edits + writes) t \
-             FROM fact_files \
-             WHERE source_id = ?1 AND day BETWEEN ?2 AND ?3 AND (?4 IS NULL OR project_id = ?4) \
-             GROUP BY path ORDER BY t DESC LIMIT 200",
+            &format!("SELECT path, SUM(reads), SUM(edits), SUM(writes), SUM(reads + edits + writes) t \
+             FROM fact_files x \
+             WHERE {SCOPE} \
+             GROUP BY path ORDER BY t DESC LIMIT 200"),
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
@@ -923,12 +952,12 @@ pub struct RedundancyStat {
 pub fn redundancy(conn: &Connection, params: DayParams) -> Result<Vec<RedundancyStat>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT tool, SUM(calls), SUM(CASE WHEN calls >= 3 THEN calls - 1 ELSE 0 END), \
+            &format!("SELECT tool, SUM(calls), SUM(CASE WHEN calls >= 3 THEN calls - 1 ELSE 0 END), \
              COUNT(DISTINCT CASE WHEN calls >= 3 THEN session_id END) \
-             FROM fact_tool_calls \
-             WHERE source_id = ?1 AND day BETWEEN ?2 AND ?3 AND (?4 IS NULL OR project_id = ?4) \
+             FROM fact_tool_calls x \
+             WHERE {SCOPE} \
              GROUP BY tool HAVING SUM(CASE WHEN calls >= 3 THEN calls - 1 ELSE 0 END) > 0 \
-             ORDER BY 3 DESC LIMIT 50",
+             ORDER BY 3 DESC LIMIT 50"),
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
@@ -991,7 +1020,7 @@ mod tests {
     }
 
     fn overview_of(conn: &Connection) -> Overview {
-        overview(conn, (1, "0000-01-01", "9999-12-31", None)).expect("overview")
+        overview(conn, ("[1]", "0000-01-01", "9999-12-31", None)).expect("overview")
     }
 
     /// The estimate is only trustworthy if it reproduces opencode's own figure on
@@ -1054,7 +1083,7 @@ mod tests {
     }
 
     fn agents_of(conn: &Connection, normalize: bool) -> Vec<GroupStat> {
-        group_stats(conn, (1, "0000-01-01", "9999-12-31", None), true, normalize).expect("agents")
+        group_stats(conn, ("[1]", "0000-01-01", "9999-12-31", None), true, normalize).expect("agents")
     }
 
     /// The regression this guards: `sessions` is a COUNT(DISTINCT session_id).
@@ -1193,7 +1222,7 @@ mod tests {
             .expect("sample");
         }
 
-        let report = quota(&conn, 1, now, 5).expect("quota");
+        let report = quota(&conn, "[1]", now, 5).expect("quota");
         let active = report.active.expect("a window contains now");
         assert_eq!(active.tokens, 120);
         assert!(active.active);
@@ -1208,10 +1237,50 @@ mod tests {
     fn quota_is_empty_without_samples() {
         let conn = Connection::open_in_memory().expect("cache");
         crate::cache::migrations::run(&conn).expect("migrate");
-        let report = quota(&conn, 1, 0, 5).expect("quota");
+        let report = quota(&conn, "[1]", 0, 5).expect("quota");
         assert!(report.active.is_none());
         assert_eq!(report.windows.len(), 0);
         assert_eq!(report.burn_tokens_per_min, 0.0);
+    }
+
+    fn insert_fact(conn: &Connection, source: i64, session: &str, project: &str, cost: f64) {
+        conn.execute("INSERT OR IGNORE INTO source (id, path) VALUES (?1, ?2)", rusqlite::params![source, format!("s{source}")])
+            .expect("source row");
+        conn.execute(
+            "INSERT INTO fact_messages (source_id, day, session_id, provider, model_id, variant, agent, \
+             project_id, cost, tok_input, tok_output, tok_reasoning, tok_cache_read, tok_cache_write, \
+             msgs, min_ts, max_ts) VALUES (?1,'2026-08-01',?2,'anthropic','m','','a',?3,?4,100,0,0,0,0,1,0,0)",
+            rusqlite::params![source, session, project, cost],
+        )
+        .expect("fact row");
+    }
+
+    /// The combined view is only honest if it is exactly the sum of its parts,
+    /// and if one repository is one project whichever tool worked in it.
+    #[test]
+    fn combined_sources_sum_and_share_projects_by_worktree() {
+        let conn = Connection::open_in_memory().expect("cache");
+        crate::cache::migrations::run(&conn).expect("migrate");
+        insert_fact(&conn, 1, "ses_a", "abc123", 1.0);
+        insert_fact(&conn, 2, "uuid-b", "git:/repo", 2.0);
+        insert_fact(&conn, 2, "uuid-c", "dir:/elsewhere", 4.0);
+        conn.execute("INSERT INTO project_dim VALUES (1,'abc123','repo','/repo')", []).expect("dim");
+        conn.execute("INSERT INTO project_dim VALUES (2,'git:/repo','','/repo')", []).expect("dim");
+        conn.execute("INSERT INTO project_dim VALUES (2,'dir:/elsewhere','','/elsewhere')", []).expect("dim");
+
+        let all = |ids: &str, project: Option<&str>| {
+            overview(&conn, (ids, "0000-01-01", "9999-12-31", project)).expect("overview")
+        };
+        assert_eq!(all("[1,2]", None).cost, all("[1]", None).cost + all("[2]", None).cost);
+        assert_eq!(all("[1,2]", None).sessions, 3);
+        assert_eq!(all("[1,2]", Some("/repo")).cost, 3.0, "both tools' work in /repo is one project");
+
+        let projects = list_projects(&conn, "[1,2]").expect("projects");
+        let keys: Vec<(&str, bool)> = projects.iter().map(|p| (p.project_id.as_str(), p.is_directory)).collect();
+        assert_eq!(keys, [("/elsewhere", true), ("/repo", false)]);
+        let stats = project_stats(&conn, ("[1,2]", "0000-01-01", "9999-12-31", None)).expect("stats");
+        assert_eq!(stats.len(), 2);
+        assert_eq!(stats.iter().find(|p| p.project_id == "/repo").expect("repo").cost, 3.0);
     }
 
     /// An unpriced model must keep contributing its tokens to every other metric
@@ -1231,8 +1300,8 @@ pub fn reliability(conn: &Connection, params: DayParams) -> Result<ReliabilityRe
     let mut report = ReliabilityReport::default();
     let mut stmt = conn
         .prepare(
-            "SELECT kind, SUM(count) FROM fact_events \
-             WHERE source_id = ?1 AND day BETWEEN ?2 AND ?3 AND (?4 IS NULL OR project_id = ?4) GROUP BY kind",
+            &format!("SELECT kind, SUM(count) FROM fact_events x \
+             WHERE {SCOPE} GROUP BY kind"),
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt

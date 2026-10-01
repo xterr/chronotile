@@ -3,6 +3,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { ChevronRight, LoaderCircle } from "lucide-react"
 
 import { SessionSheet } from "@/components/session-sheet"
+import { SourceKindIcon } from "@/components/source-kind-icon"
 import { StatCard } from "@/components/stat-card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -81,9 +82,14 @@ type FlatRow =
   | { kind: "more"; parent: SessionRow; depth: number; remaining: number }
 
 export function SessionsPage() {
-  const { rangeArgs, activePath } = useDashboard()
+  const { rangeArgs, activePaths, profiles } = useDashboard()
   const [search, setSearch] = useState("")
   const [query, setQuery] = useState("")
+
+  const mixedSources = useMemo(
+    () => new Set(profiles.map((profile) => profile.kind)).size > 1,
+    [profiles]
+  )
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search), SEARCH_DEBOUNCE)
@@ -93,7 +99,7 @@ export function SessionsPage() {
   const costs = useQuery({
     queryKey: ["sessionCosts", rangeArgs],
     queryFn: () => api.sessionCosts(rangeArgs),
-    enabled: activePath !== null,
+    enabled: activePaths.length > 0,
   })
 
   return (
@@ -119,28 +125,28 @@ export function SessionsPage() {
         />
       </div>
       <Card>
-      <CardHeader>
-        <CardTitle>Sessions</CardTitle>
-        <CardDescription>
-          Conversations with their subagents nested underneath
-        </CardDescription>
-        <div className="flex items-center gap-2 pt-2">
-          <Input
-            placeholder="Search all sessions by title, project or agent…"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            className="max-w-sm"
+        <CardHeader>
+          <CardTitle>Sessions</CardTitle>
+          <CardDescription>
+            Conversations with their subagents nested underneath
+          </CardDescription>
+          <div className="flex items-center gap-2 pt-2">
+            <Input
+              placeholder="Search all sessions by title, project or agent…"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="max-w-sm"
+            />
+          </div>
+        </CardHeader>
+        {activePaths.length > 0 && (
+          <SessionsBrowser
+            key={`${activePaths.join("|")}|${rangeArgs.from ?? ""}|${rangeArgs.project ?? ""}|${query}`}
+            rangeArgs={rangeArgs}
+            query={query}
+            mixedSources={mixedSources}
           />
-        </div>
-      </CardHeader>
-      {activePath && (
-        <SessionsBrowser
-          key={`${activePath}|${rangeArgs.from ?? ""}|${rangeArgs.project ?? ""}|${query}`}
-          rangeArgs={rangeArgs}
-          query={query}
-          activePath={activePath}
-        />
-      )}
+        )}
       </Card>
     </div>
   )
@@ -149,13 +155,13 @@ export function SessionsPage() {
 interface SessionsBrowserProps {
   rangeArgs: RangeArgs
   query: string
-  activePath: string
+  mixedSources: boolean
 }
 
 function SessionsBrowser({
   rangeArgs,
   query,
-  activePath,
+  mixedSources,
 }: SessionsBrowserProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [extra, setExtra] = useState<Map<string, SessionRow[]>>(new Map())
@@ -381,7 +387,7 @@ function SessionsBrowser({
             const model = parseModel(session.model)
             return (
               <TableRow
-                key={`${session.profile}-${session.id}`}
+                key={`${session.sourcePath}-${session.id}`}
                 ref={(element) => {
                   rowRefs.current[index] = element
                 }}
@@ -418,6 +424,12 @@ function SessionsBrowser({
                       <Badge variant="secondary" className="shrink-0">
                         sub
                       </Badge>
+                    )}
+                    {mixedSources && (
+                      <SourceKindIcon
+                        kind={session.sourceKind}
+                        className="size-3.5"
+                      />
                     )}
                     <span className="truncate font-medium">
                       {session.title || session.id}
@@ -504,7 +516,7 @@ function SessionsBrowser({
       )}
       <SessionSheet
         session={openSession}
-        dbPath={activePath}
+        dbPath={openSession?.sourcePath ?? null}
         onClose={() => setOpenSession(null)}
       />
     </CardContent>

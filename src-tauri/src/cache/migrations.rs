@@ -149,7 +149,105 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: V10_ERRORS_AND_FILES,
         rebuild: true,
     },
+    Migration {
+        version: 11,
+        sql: V11_CLAUDE_CODE,
+        rebuild: false,
+    },
 ];
+
+/// v11: Claude Code sources. Claude Code keeps no database — each session is an
+/// append-only JSONL file — so the ingest state that opencode gets for free from
+/// SQLite has to be kept here instead:
+///
+/// `cc_file` is the per-file byte offset that makes the scan incremental.
+///
+/// `cc_message` remembers the usage already counted for every API response.
+/// Claude Code writes one line per content block and repeats the response's
+/// usage on each of them, and a resumed session copies earlier responses into
+/// its new file, so counting lines would multiply tokens. Keeping the last seen
+/// usage lets a re-seen response contribute only its difference.
+///
+/// It also holds the last `cost-state` snapshot per session and model: Claude
+/// Code's own running cost, which is what Chronotile reports as the billed cost.
+///
+/// `cc_tool` records every tool call by id, so a copied call is counted once and
+/// its result, written later, can still be attributed to it.
+///
+/// `cc_seen` holds the line uuids of counted prompts, compactions and errors.
+/// Together these make re-reading a file idempotent, which is what lets a
+/// rewritten transcript simply be read again instead of forcing a rebuild.
+///
+/// `cc_session` is the session index the Sessions page reads, since there is no
+/// session table to query. It survives Claude Code's own transcript cleanup.
+///
+/// `tok_cache_write_1h` exists because Claude Code writes most of its prompt
+/// cache with the one-hour TTL, billed at 2x input rather than the 1.25x that
+/// models.dev lists as the cache-write rate. opencode never records it, so the
+/// column defaults to zero and no rebuild is needed.
+const V11_CLAUDE_CODE: &str = "
+ALTER TABLE fact_messages ADD COLUMN tok_cache_write_1h INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE usage_sample ADD COLUMN tok_cache_write_1h INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS cc_file (
+  source_id INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0,
+  offset INTEGER NOT NULL DEFAULT 0,
+  head_hash INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (source_id, path)
+);
+CREATE TABLE IF NOT EXISTS cc_message (
+  source_id INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  provider TEXT NOT NULL,
+  model_id TEXT NOT NULL,
+  variant TEXT NOT NULL,
+  agent TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  tok_input INTEGER NOT NULL DEFAULT 0,
+  tok_output INTEGER NOT NULL DEFAULT 0,
+  tok_reasoning INTEGER NOT NULL DEFAULT 0,
+  tok_cache_read INTEGER NOT NULL DEFAULT 0,
+  tok_cache_write INTEGER NOT NULL DEFAULT 0,
+  tok_cache_write_1h INTEGER NOT NULL DEFAULT 0,
+  cost REAL NOT NULL DEFAULT 0,
+  PRIMARY KEY (source_id, key)
+);
+CREATE TABLE IF NOT EXISTS cc_tool (
+  source_id INTEGER NOT NULL,
+  id TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  done INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (source_id, id)
+);
+CREATE TABLE IF NOT EXISTS cc_seen (
+  source_id INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  PRIMARY KEY (source_id, key)
+);
+CREATE TABLE IF NOT EXISTS cc_session (
+  source_id INTEGER NOT NULL,
+  session_id TEXT NOT NULL,
+  parent_id TEXT,
+  title TEXT NOT NULL DEFAULT '',
+  ai_title INTEGER NOT NULL DEFAULT 0,
+  directory TEXT NOT NULL DEFAULT '',
+  project_id TEXT NOT NULL DEFAULT '',
+  agent TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  file_path TEXT NOT NULL DEFAULT '',
+  time_created INTEGER NOT NULL,
+  time_updated INTEGER NOT NULL,
+  PRIMARY KEY (source_id, session_id)
+);
+CREATE INDEX IF NOT EXISTS cc_session_parent_idx ON cc_session (source_id, parent_id);
+CREATE INDEX IF NOT EXISTS cc_session_updated_idx ON cc_session (source_id, time_updated);
+";
 
 /// v3: adds the project dimension to all part/prompt-derived facts so every
 /// dashboard metric can be filtered by project. Primary keys change, so the
@@ -414,7 +512,12 @@ CREATE TABLE IF NOT EXISTS fact_tool_calls (
 CREATE INDEX IF NOT EXISTS fact_tool_calls_idx ON fact_tool_calls (source_id, day);
 ";
 
-pub const FACT_TABLES: [&str; 14] = [
+pub const FACT_TABLES: [&str; 19] = [
+    "cc_file",
+    "cc_message",
+    "cc_tool",
+    "cc_seen",
+    "cc_session",
     "fact_messages",
     "fact_prompts",
     "fact_hourly",

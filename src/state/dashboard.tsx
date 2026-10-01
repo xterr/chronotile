@@ -61,16 +61,11 @@ function dayStart(now: number): number {
   return day.getTime()
 }
 
-function pickDefault(profiles: Profile[]): string | null {
-  const preferred = profiles.find((p) => p.isDefault) ?? profiles[0]
-  return preferred?.path ?? null
-}
-
 export function DashboardProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const { update: updateSettings } = useSettings()
-  const [activePath, setActivePath] = useState<string | null>(
-    () => loadSettings().activeDatabase
+  const [selection, setSelection] = useState<string[] | null>(
+    () => loadSettings().activeSources
   )
   const [range, setRangeState] = useState<RangePreset>(
     () => loadSettings().defaultRange
@@ -95,6 +90,15 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   )
   const loadingProfiles = profilesQuery.isPending
 
+  /* A stored selection can name sources that have since been removed; what is
+     left of it applies, and an empty remainder falls back to every source. */
+  const activePaths = useMemo(() => {
+    const known = profiles.map((p) => p.path)
+    const picked = selection?.filter((path) => known.includes(path)) ?? []
+    return picked.length > 0 ? picked : known
+  }, [profiles, selection])
+  const allSources = activePaths.length === profiles.length
+
   const { data: cacheStatus = null } = useQuery({
     queryKey: [STATUS_KEY],
     queryFn: () => api.cacheStatus(),
@@ -103,9 +107,9 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   })
 
   const { data: projectOptions = EMPTY_PROJECTS } = useQuery({
-    queryKey: ["projects", activePath],
-    queryFn: () => api.listProjects(activePath ? [activePath] : []),
-    enabled: activePath !== null,
+    queryKey: ["projects", activePaths],
+    queryFn: () => api.listProjects(activePaths),
+    enabled: activePaths.length > 0,
   })
 
   /* An ingest only changes rollup data. The status poll must not invalidate
@@ -140,20 +144,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     await profilesQuery.refetch()
   }, [profilesQuery])
 
-  const [pickedFor, setPickedFor] = useState<Profile[] | null>(null)
-  if (profilesQuery.isSuccess && pickedFor !== profiles) {
-    setPickedFor(profiles)
-    setActivePath((current) =>
-      current && profiles.some((f) => f.path === current)
-        ? current
-        : pickDefault(profiles)
-    )
-  }
-
   useEffect(() => {
     if (loadingProfiles) return
-    updateSettings({ activeDatabase: activePath })
-  }, [activePath, loadingProfiles, updateSettings])
+    updateSettings({ activeSources: selection })
+  }, [selection, loadingProfiles, updateSettings])
 
   const ingestEpoch = cacheStatus?.ingestEpoch ?? null
   useEffect(() => {
@@ -171,18 +165,41 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     await invalidateData()
   }, [queryClient, invalidateData])
 
-  const rebuildData = useCallback(async () => {
-    if (!activePath) return
-    const status = await api.rebuildCache(activePath)
-    lastEpoch.current = status.ingestEpoch
-    queryClient.setQueryData([STATUS_KEY], status)
-    await invalidateData()
-  }, [activePath, queryClient, invalidateData])
+  const rebuildData = useCallback(
+    async (path: string) => {
+      const status = await api.rebuildCache(path)
+      lastEpoch.current = status.ingestEpoch
+      queryClient.setQueryData([STATUS_KEY], status)
+      await invalidateData()
+    },
+    [queryClient, invalidateData]
+  )
 
   const selectPath = useCallback((path: string) => {
-    setActivePath(path)
+    setSelection([path])
     setSelectedProject(null)
   }, [])
+
+  const selectAllSources = useCallback(() => {
+    setSelection(null)
+    setSelectedProject(null)
+  }, [])
+
+  /* The last selected source cannot be deselected: an empty selection would
+     silently mean "everything" again. Selecting every source stores null, so
+     sources added later join the combined view automatically. */
+  const toggleSource = useCallback(
+    (path: string) => {
+      const known = profiles.map((p) => p.path)
+      const next = activePaths.includes(path)
+        ? activePaths.filter((p) => p !== path)
+        : [...activePaths, path]
+      if (next.length === 0) return
+      setSelection(next.length === known.length ? null : next)
+      setSelectedProject(null)
+    },
+    [profiles, activePaths]
+  )
 
   const selectProject = useCallback((project: string | null) => {
     setSelectedProject(project)
@@ -190,9 +207,9 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   const addDatabase = useCallback(
     async (path: string) => {
-      await api.addDatabase(path)
+      const added = await api.addDatabase(path)
       await refreshProfiles()
-      setActivePath(path)
+      setSelection((current) => (current ? [...current, added.path] : current))
     },
     [refreshProfiles]
   )
@@ -200,14 +217,14 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const removeDatabase = useCallback(
     async (path: string) => {
       await api.removeDatabase(path)
-      setActivePath((current) => (current === path ? null : current))
+      setSelection((current) => current?.filter((p) => p !== path) ?? null)
       await refreshProfiles()
     },
     [refreshProfiles]
   )
 
   const rangeArgs = useMemo<RangeArgs>(() => {
-    const args: RangeArgs = { dbPaths: activePath ? [activePath] : [] }
+    const args: RangeArgs = { dbPaths: activePaths }
     if (range === "custom") {
       const from = customFrom ? parseDay(customFrom) : null
       const to = customTo ? parseDay(customTo, true) : null
@@ -220,12 +237,13 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       args.project = selectedProject
     }
     return args
-  }, [activePath, range, anchor, selectedProject, customFrom, customTo])
+  }, [activePaths, range, anchor, selectedProject, customFrom, customTo])
 
   const value = useMemo(
     () => ({
       profiles,
-      activePath,
+      activePaths,
+      allSources,
       range,
       rangeArgs,
       anchor,
@@ -238,6 +256,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       setRange,
       setCustomRange,
       selectPath,
+      toggleSource,
+      selectAllSources,
       selectProject,
       addDatabase,
       removeDatabase,
@@ -247,7 +267,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     }),
     [
       profiles,
-      activePath,
+      activePaths,
+      allSources,
       range,
       rangeArgs,
       anchor,
@@ -260,6 +281,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       setRange,
       setCustomRange,
       selectPath,
+      toggleSource,
+      selectAllSources,
       selectProject,
       addDatabase,
       removeDatabase,

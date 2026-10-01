@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { open } from "@tauri-apps/plugin-dialog"
 import {
   Download,
+  FolderPlus,
   Moon,
   Plus,
   RefreshCw,
@@ -12,6 +13,7 @@ import {
   Trash2,
 } from "lucide-react"
 
+import { SourceKindIcon } from "@/components/source-kind-icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -38,7 +40,12 @@ import {
 import { useTheme } from "@/components/theme-provider"
 import { useUpdater } from "@/hooks/use-updater"
 import { api } from "@/lib/api"
-import { formatBytes, formatCount, formatDate } from "@/lib/format"
+import {
+  formatBytes,
+  formatCount,
+  formatDate,
+  sourceKindLabel,
+} from "@/lib/format"
 import { middleTruncatePath } from "@/lib/paths"
 import { useDashboard } from "@/state/dashboard-context"
 import {
@@ -80,18 +87,28 @@ export function SettingsPage() {
     }
   }
 
-  const pickDatabase = async () => {
-    setError(null)
-    const picked = await open({
-      multiple: false,
-      filters: [{ name: "SQLite database", extensions: ["db", "sqlite"] }],
-    })
+  const addPicked = async (picked: string | string[] | null) => {
     if (typeof picked !== "string") return
     try {
       await addDatabase(picked)
     } catch (err) {
       setError(String(err))
     }
+  }
+
+  const pickDatabase = async () => {
+    setError(null)
+    await addPicked(
+      await open({
+        multiple: false,
+        filters: [{ name: "SQLite database", extensions: ["db", "sqlite"] }],
+      })
+    )
+  }
+
+  const pickClaudeFolder = async () => {
+    setError(null)
+    await addPicked(await open({ directory: true, multiple: false }))
   }
 
   return (
@@ -153,9 +170,11 @@ export function SettingsPage() {
           <div className="flex flex-col gap-2">
             <span className="text-sm font-medium">Cost basis</span>
             <span className="text-xs text-muted-foreground">
-              opencode only records a price for metered API traffic —
-              subscription and OAuth-plan messages are stored as $0. Estimated
-              prices their tokens using models.dev rates instead.
+              Reported cost is whatever the tool wrote down: opencode records $0
+              for subscription and OAuth-plan traffic, Claude Code records its
+              own running cost estimate for every session, subscriptions
+              included. Estimated prices the token counts with models.dev rates
+              instead, so every source is measured the same way.
             </span>
             <ToggleGroup
               variant="outline"
@@ -217,7 +236,9 @@ export function SettingsPage() {
           </div>
 
           <div className="flex flex-col gap-2">
-            <span className="text-sm font-medium">Refresh pricing on launch</span>
+            <span className="text-sm font-medium">
+              Refresh pricing on launch
+            </span>
             <span className="text-xs text-muted-foreground">
               Checks models.dev at most once a day, in the background. Prices
               apply when read, so a refresh never re-indexes anything.
@@ -271,7 +292,9 @@ export function SettingsPage() {
         <CardContent className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Badge variant="secondary">
-              {pricing.data ? `${formatCount(pricing.data.models)} models` : "…"}
+              {pricing.data
+                ? `${formatCount(pricing.data.models)} models`
+                : "…"}
             </Badge>
             {pricing.data ? (
               <Badge variant={pricing.data.bundled ? "outline" : "secondary"}>
@@ -334,8 +357,9 @@ export function SettingsPage() {
         <CardHeader>
           <CardTitle>Data sources</CardTitle>
           <CardDescription>
-            The default OpenCode database is detected automatically. Additional
-            databases can be added manually.
+            The default opencode database is detected automatically. More
+            opencode databases and Claude Code transcript folders can be added
+            manually.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
@@ -354,12 +378,25 @@ export function SettingsPage() {
               {profiles.map((profile) => (
                 <TableRow key={profile.path}>
                   <TableCell className="font-medium">
-                    {profile.name}{" "}
-                    {profile.isDefault && (
-                      <Badge variant="secondary" className="ml-1">
-                        auto
-                      </Badge>
-                    )}
+                    <div className="flex items-center gap-2">
+                      <SourceKindIcon
+                        kind={profile.kind}
+                        className="size-3.5"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1 truncate">
+                          {profile.name}
+                          {profile.isDefault && (
+                            <Badge variant="secondary" className="ml-1">
+                              auto
+                            </Badge>
+                          )}
+                        </div>
+                        <span className="text-xs font-normal text-muted-foreground">
+                          {sourceKindLabel(profile.kind)}
+                        </span>
+                      </div>
+                    </div>
                   </TableCell>
                   <TableCell className="text-muted-foreground">
                     <Tooltip>
@@ -396,14 +433,22 @@ export function SettingsPage() {
               ))}
             </TableBody>
           </Table>
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
               onClick={() => void pickDatabase()}
             >
               <Plus />
-              Add database…
+              Add opencode database…
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void pickClaudeFolder()}
+            >
+              <FolderPlus />
+              Add Claude Code folder…
             </Button>
           </div>
           {error && <p className="text-xs text-destructive">{error}</p>}

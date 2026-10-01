@@ -33,8 +33,8 @@ import { chartColor, formatCount, formatPercent } from "@/lib/format"
 import { useDashboard } from "@/state/dashboard-context"
 
 export function ReliabilityPage() {
-  const { rangeArgs, activePath } = useDashboard()
-  const enabled = activePath !== null
+  const { rangeArgs, activePaths } = useDashboard()
+  const enabled = activePaths.length > 0
   const report = useQuery({
     queryKey: ["reliability", rangeArgs],
     queryFn: () => api.reliability(rangeArgs),
@@ -46,8 +46,8 @@ export function ReliabilityPage() {
     enabled,
   })
   const context = useQuery({
-    queryKey: ["contextHealth", activePath],
-    queryFn: () => api.contextHealth(activePath ? [activePath] : []),
+    queryKey: ["contextHealth", activePaths],
+    queryFn: () => api.contextHealth(activePaths),
     enabled,
   })
   const details = useQuery({
@@ -159,8 +159,8 @@ export function ReliabilityPage() {
             </div>
             <span className="text-xs text-muted-foreground">
               Accuracy tends to fall off well before a model's advertised limit,
-              so prompts above {formatPercent(context.data.nearLimitFraction)} are
-              worth trimming or compacting rather than left to run.
+              so prompts above {formatPercent(context.data.nearLimitFraction)}{" "}
+              are worth trimming or compacting rather than left to run.
             </span>
           </CardContent>
         </Card>
@@ -170,7 +170,8 @@ export function ReliabilityPage() {
           <CardHeader>
             <CardTitle>What actually failed</CardTitle>
             <CardDescription>
-              Most frequent failures, with the message opencode recorded
+              Most frequent failures, with the message opencode or Claude Code
+              recorded
             </CardDescription>
           </CardHeader>
           <CardContent>

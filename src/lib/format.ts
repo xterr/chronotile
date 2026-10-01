@@ -1,3 +1,4 @@
+import type { SourceKind } from "@/lib/api"
 import type { CostMode } from "@/state/settings-context"
 
 export function formatCost(value: number): string {
@@ -77,6 +78,10 @@ export function formatBytes(bytes: number): string {
 export function modelLabel(key: string): string {
   const idx = key.indexOf("/")
   return idx >= 0 ? key.slice(idx + 1) : key
+}
+
+export function sourceKindLabel(kind: SourceKind): string {
+  return kind === "opencode" ? "opencode" : "Claude Code"
 }
 
 export const CHART_COLORS = [

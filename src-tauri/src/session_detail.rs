@@ -37,6 +37,8 @@ pub struct SessionDetailPage {
     pub messages: Vec<MessageView>,
     pub total: i64,
     pub has_more: bool,
+    /// Set when the transcript itself is gone but the session is still known.
+    pub unavailable: Option<String>,
 }
 
 /// Transcripts are paged by message. The largest session observed holds 4,497
@@ -101,6 +103,7 @@ pub fn session_detail(
             messages,
             total,
             has_more: false,
+            unavailable: None,
         });
     }
 
@@ -205,5 +208,6 @@ pub fn session_detail(
         messages,
         total,
         has_more: offset + limit < total,
+        unavailable: None,
     })
 }

@@ -26,8 +26,8 @@ const activityConfig = {
 } satisfies ChartConfig
 
 export function ActivityPage() {
-  const { rangeArgs, activePath } = useDashboard()
-  const enabled = activePath !== null
+  const { rangeArgs, activePaths } = useDashboard()
+  const enabled = activePaths.length > 0
   const daily = useQuery({
     queryKey: ["dailySeries", rangeArgs],
     queryFn: () => api.dailySeries(rangeArgs),

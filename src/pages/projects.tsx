@@ -43,7 +43,7 @@ import {
 } from "@/lib/format"
 import { useSettings } from "@/state/settings-context"
 import { ProjectKindIcon } from "@/components/project-kind-icon"
-import { basename, isDirectoryProject, projectDisplayName } from "@/lib/paths"
+import { basename, projectDisplayName } from "@/lib/paths"
 import { useDashboard } from "@/state/dashboard-context"
 
 function projectLabel(project: ProjectStat): string {
@@ -61,9 +61,9 @@ function totalTokens(project: ProjectStat): number {
 }
 
 export function ProjectsPage() {
-  const { rangeArgs, activePath } = useDashboard()
+  const { rangeArgs, activePaths } = useDashboard()
   const costMode = useSettings().settings.costMode
-  const enabled = activePath !== null
+  const enabled = activePaths.length > 0
   const projects = useQuery({
     queryKey: ["projectStats", rangeArgs],
     queryFn: () => api.projectStats(rangeArgs),
@@ -141,7 +141,7 @@ export function ProjectsPage() {
                   <TableCell className="font-medium">
                     <div className="flex items-center gap-1.5">
                       <ProjectKindIcon
-                        directory={isDirectoryProject(project.projectId)}
+                        directory={project.isDirectory}
                       />
                       {projectLabel(project)}
                     </div>

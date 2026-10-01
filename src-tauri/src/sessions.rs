@@ -21,11 +21,11 @@ const ORDER: &str = "ORDER BY s.time_updated DESC, s.id DESC LIMIT :limit";
 /// timestamp silently drops conversations whose only recent work was delegated.
 /// The observed tree is at most 3 levels deep, so the upward walk is unrolled
 /// into two joins rather than a recursive CTE.
-const ROOTS: &str = "WITH matching AS ( \
+fn roots_cte() -> String {
+    format!(
+        "WITH matching AS ( \
     SELECT s.id, s.parent_id FROM session s \
-    WHERE s.time_updated BETWEEN :from AND :to \
-      AND (:project_id IS NULL OR s.project_id = :project_id) \
-      AND (:directory IS NULL OR s.directory = :directory) \
+    WHERE s.time_updated BETWEEN :from AND :to AND {PROJECT_FILTER} \
   ), roots AS ( \
     SELECT id AS root_id FROM matching WHERE parent_id IS NULL \
     UNION \
@@ -34,7 +34,9 @@ const ROOTS: &str = "WITH matching AS ( \
     UNION \
     SELECT gp.id FROM matching m JOIN session p ON m.parent_id = p.id \
       JOIN session gp ON p.parent_id = gp.id WHERE gp.parent_id IS NULL \
-  )";
+  )"
+    )
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -67,6 +69,10 @@ pub struct SessionRow {
     pub child_count: i64,
     pub children: Vec<SessionRow>,
     pub has_more_children: bool,
+    /// Which source the row came from, so the transcript can be opened from a
+    /// combined list.
+    pub source_path: String,
+    pub source_kind: String,
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -101,20 +107,28 @@ fn map_session(row: &rusqlite::Row, profile: &str) -> rusqlite::Result<SessionRo
         child_count: row.get(16)?,
         children: Vec::new(),
         has_more_children: false,
+        source_path: String::new(),
+        source_kind: crate::db::KIND_OPENCODE.to_string(),
     })
 }
 
-/// `dir:<path>` project ids are synthetic: opencode stores those sessions under
-/// the shared `global` project and only the directory distinguishes them.
+/// The dashboard selects a project by worktree path (the identity it shares
+/// with Claude Code) or by raw id. `dir:<path>` ids are synthetic: opencode
+/// stores those sessions under the shared `global` project and only the
+/// directory distinguishes them.
 fn project_params(project: Option<&str>) -> (Option<String>, Option<String>) {
     match project {
         None => (None, None),
-        Some(id) => match id.strip_prefix("dir:") {
-            Some(directory) => (Some("global".to_string()), Some(directory.to_string())),
-            None => (Some(id.to_string()), None),
-        },
+        Some(id) => (
+            Some(id.to_string()),
+            Some(id.strip_prefix("dir:").unwrap_or(id).to_string()),
+        ),
     }
 }
+
+const PROJECT_FILTER: &str = "(:project_id IS NULL OR s.project_id = :project_id \
+  OR s.project_id IN (SELECT pr.id FROM project pr WHERE pr.worktree = :project_id) \
+  OR (s.project_id = 'global' AND s.directory = :directory))";
 
 fn next_cursor(rows: &[SessionRow], limit: i64) -> Option<SessionCursor> {
     if (rows.len() as i64) < limit {
@@ -126,7 +140,7 @@ fn next_cursor(rows: &[SessionRow], limit: i64) -> Option<SessionCursor> {
     })
 }
 
-fn like_pattern(query: &str) -> String {
+pub fn like_pattern(query: &str) -> String {
     let escaped = query
         .replace('\\', "\\\\")
         .replace('%', "\\%")
@@ -186,10 +200,11 @@ pub fn roots(
     };
 
     let sql = format!(
-        "{ROOTS} SELECT {PROJECTION} FROM session s \
+        "{roots} SELECT {PROJECTION} FROM session s \
          JOIN roots r ON r.root_id = s.id \
          LEFT JOIN project p ON s.project_id = p.id \
-         WHERE {KEYSET} {ORDER}"
+         WHERE {KEYSET} {ORDER}",
+        roots = roots_cte()
     );
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
     let mapped = stmt
@@ -231,7 +246,7 @@ pub fn roots(
 
     let total = conn
         .query_row(
-            &format!("{ROOTS} SELECT COUNT(*) FROM roots"),
+            &format!("{} SELECT COUNT(*) FROM roots", roots_cte()),
             rusqlite::named_params! {
                 ":from": from,
                 ":to": to,
@@ -307,9 +322,7 @@ pub fn search(
     let sql = format!(
         "SELECT {PROJECTION} FROM session s \
          LEFT JOIN project p ON s.project_id = p.id \
-         WHERE s.time_updated BETWEEN :from AND :to \
-           AND (:project_id IS NULL OR s.project_id = :project_id) \
-           AND (:directory IS NULL OR s.directory = :directory) \
+         WHERE s.time_updated BETWEEN :from AND :to AND {PROJECT_FILTER} \
            AND (s.title LIKE :q ESCAPE '\\' OR s.agent LIKE :q ESCAPE '\\' \
                 OR COALESCE(NULLIF(p.name,''), p.worktree, '') LIKE :q ESCAPE '\\') \
            AND {KEYSET} {ORDER}"

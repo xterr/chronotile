@@ -94,6 +94,7 @@ export function SessionSheet({ session, dbPath, onClose }: SessionSheetProps) {
 
   const messages = detail.data?.pages.flatMap((page) => page.messages) ?? []
   const total = detail.data?.pages[0]?.total ?? 0
+  const unavailable = detail.data?.pages[0]?.unavailable ?? null
 
   return (
     <Sheet
@@ -130,7 +131,13 @@ export function SessionSheet({ session, dbPath, onClose }: SessionSheetProps) {
           {detail.error && (
             <p className="text-sm text-destructive">{String(detail.error)}</p>
           )}
+          {!detail.isLoading && unavailable && (
+            <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
+              {unavailable}
+            </p>
+          )}
           {!detail.isLoading &&
+            !unavailable &&
             messages.map((message) => (
               <div key={message.id} className="flex flex-col gap-1.5">
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">

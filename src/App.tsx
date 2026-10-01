@@ -47,8 +47,8 @@ const PAGES: Record<Page, { title: string; component: () => React.ReactNode }> =
 function Shell() {
   const [page, setPage] = useState<Page>("overview")
   const [scrolled, setScrolled] = useState(false)
-  const { profiles, loadingProfiles, activePath } = useDashboard()
-  usePricingRefresh(activePath !== null)
+  const { profiles, loadingProfiles, activePaths } = useDashboard()
+  usePricingRefresh(activePaths.length > 0)
   const Current = PAGES[page].component
 
   return (
@@ -77,9 +77,9 @@ function Shell() {
           {page === "settings" ? (
             <Current />
           ) : !loadingProfiles && profiles.length === 0 ? (
-            <EmptyState message="No OpenCode database found. Add one in Settings." />
-          ) : !loadingProfiles && activePath === null ? (
-            <EmptyState message="No database selected. Pick one in the databases menu." />
+            <EmptyState message="No opencode database or Claude Code folder found. Add one in Settings." />
+          ) : !loadingProfiles && activePaths.length === 0 ? (
+            <EmptyState message="No source selected. Pick one in the sources menu." />
           ) : (
             <Current />
           )}

@@ -36,8 +36,8 @@ const callsConfig = {
 const TOP_TOOLS = 15
 
 export function ToolsPage() {
-  const { rangeArgs, activePath } = useDashboard()
-  const enabled = activePath !== null
+  const { rangeArgs, activePaths } = useDashboard()
+  const enabled = activePaths.length > 0
   const redundancy = useQuery({
     queryKey: ["redundancy", rangeArgs],
     queryFn: () => api.redundancy(rangeArgs),

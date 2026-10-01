@@ -89,6 +89,7 @@ pub struct ProjectStat {
     pub tokens: TokenTotals,
     pub messages: i64,
     pub sessions: i64,
+    pub is_directory: bool,
 }
 
 #[derive(Debug, Serialize, Default, Clone)]

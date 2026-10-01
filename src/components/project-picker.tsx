@@ -12,12 +12,13 @@ import {
   ComboboxValue,
 } from "@/components/ui/combobox"
 import { ProjectKindIcon } from "@/components/project-kind-icon"
-import { isDirectoryProject, projectDisplayName } from "@/lib/paths"
+import { projectDisplayName } from "@/lib/paths"
 import { useDashboard } from "@/state/dashboard-context"
 
 interface ProjectEntry {
   id: string | null
   label: string
+  directory: boolean
 }
 
 export function ProjectPicker() {
@@ -25,10 +26,11 @@ export function ProjectPicker() {
 
   const items = useMemo<ProjectEntry[]>(
     () => [
-      { id: null, label: "All projects" },
+      { id: null, label: "All projects", directory: false },
       ...projectOptions.map((option) => ({
         id: option.projectId,
         label: projectDisplayName(option.name, option.worktree),
+        directory: option.isDirectory,
       })),
     ],
     [projectOptions]
@@ -56,7 +58,7 @@ export function ProjectPicker() {
       >
         <span className="flex min-w-0 items-center gap-1.5">
           {value.id !== null && (
-            <ProjectKindIcon directory={isDirectoryProject(value.id)} />
+            <ProjectKindIcon directory={value.directory} />
           )}
           <span className="truncate">
             <ComboboxValue />
@@ -72,7 +74,7 @@ export function ProjectPicker() {
               {item.id === null ? (
                 <span aria-hidden className="size-4 shrink-0" />
               ) : (
-                <ProjectKindIcon directory={isDirectoryProject(item.id)} />
+                <ProjectKindIcon directory={item.directory} />
               )}
               <span className="whitespace-nowrap">{item.label}</span>
             </ComboboxItem>

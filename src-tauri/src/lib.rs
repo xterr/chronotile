@@ -1,5 +1,6 @@
 mod agents;
 mod cache;
+mod claude_sessions;
 mod db;
 mod parts;
 mod pricing;
@@ -12,7 +13,7 @@ use cache::{CacheManager, CacheStatus};
 use db::Profile;
 use parts::{ReliabilityReport, SkillStat, ToolStat};
 use pricing::PricingStatus;
-use sessions::{SessionCursor, SessionPage};
+use sessions::{SessionCursor, SessionPage, SessionRow};
 use stats::{DailyPoint, GroupStat, HourlyCell, ModelDailyPoint, Overview, ProjectStat, Range};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -89,6 +90,30 @@ fn known_paths(config_dir: &std::path::Path) -> Vec<String> {
     db::known_paths(&sources::load(config_dir))
 }
 
+/// The cache ids of the selected sources as the JSON array every read query
+/// takes, or None when none of them has been indexed yet.
+fn selected_sources(
+    conn: &rusqlite::Connection,
+    config_dir: &std::path::Path,
+    db_paths: &[String],
+) -> Result<Option<String>, String> {
+    if db_paths.is_empty() {
+        return Err("no database selected".to_string());
+    }
+    let customs = sources::load(config_dir);
+    let mut ids: Vec<i64> = Vec::new();
+    for path in db_paths {
+        db::validate_known_path(path, &customs)?;
+        if let Some(id) = cache::read::resolve_source(conn, path) {
+            ids.push(id);
+        }
+    }
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    serde_json::to_string(&ids).map(Some).map_err(|e| e.to_string())
+}
+
 async fn run_refresh(cache: Arc<CacheManager>, config_dir: PathBuf) -> u64 {
     let _guard = cache.ingest_lock.lock().await;
     let paths = known_paths(&config_dir);
@@ -120,17 +145,15 @@ async fn cached_query<T, F>(
 ) -> Result<T, String>
 where
     T: Send + 'static,
-    F: FnOnce(&rusqlite::Connection, (i64, &str, &str, Option<&str>)) -> Result<T, String>
+    F: FnOnce(&rusqlite::Connection, (&str, &str, &str, Option<&str>)) -> Result<T, String>
         + Send
         + 'static,
 {
     let cache = state.cache.clone();
     let config_dir = state.config_dir.clone();
     blocking(move || {
-        let path = db_paths.first().ok_or("no database selected")?;
-        db::validate_known_path(path, &sources::load(&config_dir))?;
         let conn = cache.open()?;
-        let Some(source_id) = cache::read::resolve_source(&conn, path) else {
+        let Some(source_ids) = selected_sources(&conn, &config_dir, &db_paths)? else {
             return Ok(empty);
         };
         let range = Range::new(from, to);
@@ -138,7 +161,7 @@ where
             (range.from > 0).then_some(range.from),
             (range.to < i64::MAX).then_some(range.to),
         );
-        query(&conn, (source_id, &from_day, &to_day, project.as_deref()))
+        query(&conn, (&source_ids, &from_day, &to_day, project.as_deref()))
     })
     .await
 }
@@ -157,8 +180,9 @@ async fn add_database(
     let config_dir = state.config_dir.clone();
     let path_clone = path.clone();
     let profile = blocking(move || {
-        let profile = db::add_custom_path(&path_clone)?;
-        sources::add(&config_dir, &path_clone)?;
+        let path = db::normalize_custom_path(&path_clone);
+        let profile = db::add_custom_path(&path)?;
+        sources::add(&config_dir, &path)?;
         Ok(profile)
     })
     .await?;
@@ -262,15 +286,13 @@ async fn get_quota(
     let cache = state.cache.clone();
     let config_dir = state.config_dir.clone();
     blocking(move || {
-        let path = db_paths.first().ok_or("no database selected")?;
-        db::validate_known_path(path, &sources::load(&config_dir))?;
         let conn = cache.open()?;
-        let Some(source_id) = cache::read::resolve_source(&conn, path) else {
+        let Some(source_ids) = selected_sources(&conn, &config_dir, &db_paths)? else {
             return Ok(cache::read::QuotaReport::default());
         };
         cache::read::quota(
             &conn,
-            source_id,
+            &source_ids,
             chrono::Utc::now().timestamp_millis(),
             window_hours,
         )
@@ -485,13 +507,11 @@ async fn get_context_health(
     let cache = state.cache.clone();
     let config_dir = state.config_dir.clone();
     blocking(move || {
-        let path = db_paths.first().ok_or("no database selected")?;
-        db::validate_known_path(path, &sources::load(&config_dir))?;
         let conn = cache.open()?;
-        let Some(source_id) = cache::read::resolve_source(&conn, path) else {
+        let Some(source_ids) = selected_sources(&conn, &config_dir, &db_paths)? else {
             return Ok(cache::read::ContextHealth::default());
         };
-        cache::read::context_health(&conn, source_id, cache::ingest::SAMPLE_RETENTION_DAYS)
+        cache::read::context_health(&conn, &source_ids, cache::ingest::SAMPLE_RETENTION_DAYS)
     })
     .await
 }
@@ -546,37 +566,108 @@ async fn list_projects(
     let cache = state.cache.clone();
     let config_dir = state.config_dir.clone();
     blocking(move || {
-        let path = db_paths.first().ok_or("no database selected")?;
-        db::validate_known_path(path, &sources::load(&config_dir))?;
         let conn = cache.open()?;
-        let Some(source_id) = cache::read::resolve_source(&conn, path) else {
+        let Some(source_ids) = selected_sources(&conn, &config_dir, &db_paths)? else {
             return Ok(Vec::new());
         };
-        cache::read::list_projects(&conn, source_id)
+        cache::read::list_projects(&conn, &source_ids)
     })
     .await
+}
+
+enum SessionSource<'a> {
+    Opencode {
+        conn: &'a rusqlite::Connection,
+        profile: &'a str,
+    },
+    ClaudeCode {
+        conn: &'a rusqlite::Connection,
+        source_id: i64,
+        profile: &'a str,
+    },
+}
+
+fn tag_source(row: &mut SessionRow, path: &str) {
+    row.source_path = path.to_string();
+    for child in &mut row.children {
+        tag_source(child, path);
+    }
+}
+
+/// Merges one page per source into a single page. Every source orders by
+/// `(time_updated, id)` descending and pages with the same cursor, so the first
+/// `limit` rows of the merge are exactly the next page of the combined list.
+fn merge_pages(pages: Vec<SessionPage>, limit: i64) -> SessionPage {
+    let source_has_more = pages.iter().any(|p| p.next_cursor.is_some());
+    let total = pages
+        .iter()
+        .try_fold(0i64, |acc, page| page.total.map(|t| acc + t));
+    let mut rows: Vec<SessionRow> = pages.into_iter().flat_map(|p| p.rows).collect();
+    rows.sort_by(|a, b| {
+        b.time_updated
+            .cmp(&a.time_updated)
+            .then_with(|| b.id.cmp(&a.id))
+    });
+    let has_more = source_has_more || rows.len() as i64 > limit;
+    rows.truncate(limit.max(0) as usize);
+    let next_cursor = if has_more {
+        rows.last().map(|row| SessionCursor {
+            time_updated: row.time_updated,
+            id: row.id.clone(),
+        })
+    } else {
+        None
+    };
+    SessionPage {
+        rows,
+        next_cursor,
+        total,
+    }
 }
 
 async fn session_query<F>(
     state: &tauri::State<'_, AppState>,
     db_paths: Vec<String>,
+    limit: i64,
     query: F,
 ) -> Result<SessionPage, String>
 where
-    F: FnOnce(&rusqlite::Connection, &str) -> Result<SessionPage, String> + Send + 'static,
+    F: Fn(SessionSource<'_>) -> Result<SessionPage, String> + Send + 'static,
 {
     let config_dir = state.config_dir.clone();
+    let cache = state.cache.clone();
     blocking(move || {
-        let path = db_paths.first().ok_or("no database selected")?;
+        if db_paths.is_empty() {
+            return Err("no database selected".to_string());
+        }
         let customs = sources::load(&config_dir);
-        db::validate_known_path(path, &customs)?;
-        let profile = db::discover_profiles(&customs)
-            .iter()
-            .find(|p| p.path == *path)
-            .map(|p| p.name.clone())
-            .unwrap_or_else(|| "unknown".to_string());
-        let conn = db::open_readonly(path)?;
-        query(&conn, &profile)
+        let cache_conn = cache.open()?;
+        let mut pages = Vec::new();
+        for path in &db_paths {
+            db::validate_known_path(path, &customs)?;
+            let profile = db::profile_name(path);
+            let mut page = if db::is_claude_code(path) {
+                let Some(source_id) = cache::read::resolve_source(&cache_conn, path) else {
+                    continue;
+                };
+                query(SessionSource::ClaudeCode {
+                    conn: &cache_conn,
+                    source_id,
+                    profile: &profile,
+                })?
+            } else {
+                let conn = db::open_readonly(path)?;
+                query(SessionSource::Opencode {
+                    conn: &conn,
+                    profile: &profile,
+                })?
+            };
+            for row in &mut page.rows {
+                tag_source(row, path);
+            }
+            pages.push(page);
+        }
+        Ok(merge_pages(pages, limit))
     })
     .await
 }
@@ -592,9 +683,9 @@ async fn get_session_roots(
     limit: i64,
     inline_children: i64,
 ) -> Result<SessionPage, String> {
-    session_query(&state, db_paths, move |conn, profile| {
-        let range = Range::new(from, to);
-        sessions::roots(
+    let range = Range::new(from, to);
+    session_query(&state, db_paths, limit, move |source| match source {
+        SessionSource::Opencode { conn, profile } => sessions::roots(
             conn,
             profile,
             range.from,
@@ -603,7 +694,22 @@ async fn get_session_roots(
             cursor.as_ref(),
             limit,
             inline_children,
-        )
+        ),
+        SessionSource::ClaudeCode {
+            conn,
+            source_id,
+            profile,
+        } => claude_sessions::roots(
+            conn,
+            source_id,
+            profile,
+            range.from,
+            range.to,
+            project.as_deref(),
+            cursor.as_ref(),
+            limit,
+            inline_children,
+        ),
     })
     .await
 }
@@ -616,10 +722,19 @@ async fn get_session_children(
     cursor: Option<SessionCursor>,
     limit: i64,
 ) -> Result<SessionPage, String> {
-    session_query(&state, db_paths, move |conn, profile| {
-        sessions::children(conn, profile, &parent_id, cursor.as_ref(), limit)
+    let mut page = session_query(&state, db_paths, limit, move |source| match source {
+        SessionSource::Opencode { conn, profile } => {
+            sessions::children(conn, profile, &parent_id, cursor.as_ref(), limit)
+        }
+        SessionSource::ClaudeCode {
+            conn,
+            source_id,
+            profile,
+        } => claude_sessions::children(conn, source_id, profile, &parent_id, cursor.as_ref(), limit),
     })
-    .await
+    .await?;
+    page.total = None;
+    Ok(page)
 }
 
 #[tauri::command]
@@ -633,9 +748,9 @@ async fn search_sessions(
     cursor: Option<SessionCursor>,
     limit: i64,
 ) -> Result<SessionPage, String> {
-    session_query(&state, db_paths, move |conn, profile| {
-        let range = Range::new(from, to);
-        sessions::search(
+    let range = Range::new(from, to);
+    let mut page = session_query(&state, db_paths, limit, move |source| match source {
+        SessionSource::Opencode { conn, profile } => sessions::search(
             conn,
             profile,
             range.from,
@@ -644,9 +759,26 @@ async fn search_sessions(
             &query,
             cursor.as_ref(),
             limit,
-        )
+        ),
+        SessionSource::ClaudeCode {
+            conn,
+            source_id,
+            profile,
+        } => claude_sessions::search(
+            conn,
+            source_id,
+            profile,
+            range.from,
+            range.to,
+            project.as_deref(),
+            &sessions::like_pattern(&query),
+            cursor.as_ref(),
+            limit,
+        ),
     })
-    .await
+    .await?;
+    page.total = None;
+    Ok(page)
 }
 
 #[tauri::command]
@@ -658,8 +790,15 @@ async fn get_session_detail(
     limit: i64,
 ) -> Result<session_detail::SessionDetailPage, String> {
     let config_dir = state.config_dir.clone();
+    let cache = state.cache.clone();
     blocking(move || {
         db::validate_known_path(&db_path, &sources::load(&config_dir))?;
+        if db::is_claude_code(&db_path) {
+            let conn = cache.open()?;
+            let source_id = cache::read::resolve_source(&conn, &db_path)
+                .ok_or("this source has not been indexed yet")?;
+            return claude_sessions::detail(&conn, source_id, &session_id, offset, limit);
+        }
         let conn = db::open_readonly(&db_path)?;
         session_detail::session_detail(&conn, &session_id, offset, limit)
     })
@@ -752,4 +891,65 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(id: &str, time_updated: i64) -> SessionRow {
+        SessionRow {
+            id: id.to_string(),
+            parent_id: None,
+            profile: String::new(),
+            title: String::new(),
+            project_name: String::new(),
+            directory: String::new(),
+            agent: None,
+            model: None,
+            cost: 0.0,
+            total_tokens: 0,
+            tokens_reasoning: 0,
+            tokens_cache_read: 0,
+            summary_files: None,
+            summary_additions: None,
+            summary_deletions: None,
+            is_subagent: false,
+            time_created: 0,
+            time_updated,
+            child_count: 0,
+            children: Vec::new(),
+            has_more_children: false,
+            source_path: String::new(),
+            source_kind: String::new(),
+        }
+    }
+
+    fn page(rows: Vec<SessionRow>, more: bool, total: Option<i64>) -> SessionPage {
+        let next_cursor = more.then(|| SessionCursor { time_updated: 0, id: String::new() });
+        SessionPage { rows, next_cursor, total }
+    }
+
+    #[test]
+    fn merged_session_pages_interleave_by_recency_and_keep_paging() {
+        let merged = merge_pages(
+            vec![
+                page(vec![row("a", 30), row("b", 10)], true, Some(5)),
+                page(vec![row("c", 20)], false, Some(1)),
+            ],
+            2,
+        );
+        let ids: Vec<&str> = merged.rows.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["a", "c"]);
+        assert_eq!(merged.total, Some(6));
+        let cursor = merged.next_cursor.expect("more rows remain");
+        assert_eq!((cursor.time_updated, cursor.id.as_str()), (20, "c"));
+    }
+
+    #[test]
+    fn merged_session_pages_end_when_every_source_is_exhausted() {
+        let merged = merge_pages(vec![page(vec![row("a", 1)], false, None)], 50);
+        assert!(merged.next_cursor.is_none());
+        assert_eq!(merged.total, None);
+    }
 }

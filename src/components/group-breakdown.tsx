@@ -103,10 +103,10 @@ function StatCells({ stat, costMode }: { stat: GroupStat; costMode: CostMode }) 
 }
 
 export function GroupBreakdown({ groupBy, title }: GroupBreakdownProps) {
-  const { rangeArgs, activePath } = useDashboard()
+  const { rangeArgs, activePaths } = useDashboard()
   const { costMode, normalizeAgents } = useSettings().settings
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const enabled = activePath !== null
+  const enabled = activePaths.length > 0
 
   const toggle = (key: string) =>
     setExpanded((current) => {

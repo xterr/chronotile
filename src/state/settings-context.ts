@@ -5,9 +5,11 @@ import type { RangePreset } from "@/state/dashboard-context"
 export type HeatmapMetric = "cost" | "tokens"
 
 /**
- * `reported` is what opencode billed, which is $0 for every subscription and
- * OAuth-plan message. `estimated` prices the token counts, which are always
- * recorded, so it is the default: it is the only mode that reflects all usage.
+ * `reported` is whatever the source wrote down: opencode stores $0 for every
+ * subscription and OAuth-plan message, while Claude Code stores its own running
+ * cost estimate for every session, subscriptions included. `estimated` prices
+ * the token counts, which are always recorded, so it is the default: it is the
+ * only mode that measures every source the same way.
  */
 export type CostMode = "reported" | "estimated" | "both"
 
@@ -19,7 +21,8 @@ export interface Settings {
   quotaWindowHours: number
   customFrom: string | null
   customTo: string | null
-  activeDatabase: string | null
+  /** Selected source paths; null selects every source (the combined view). */
+  activeSources: string[] | null
   checkUpdatesOnStartup: boolean
   refreshPricingOnStartup: boolean
 }
@@ -32,7 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   quotaWindowHours: 5,
   customFrom: null,
   customTo: null,
-  activeDatabase: null,
+  activeSources: null,
   checkUpdatesOnStartup: true,
   refreshPricingOnStartup: true,
 }
