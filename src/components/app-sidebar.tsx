@@ -1,6 +1,5 @@
 import {
   FileCode,
-  Gauge,
   Activity,
   Bot,
   Cpu,
@@ -30,7 +29,6 @@ import {
 
 export type Page =
   | "overview"
-  | "quota"
   | "activity"
   | "models"
   | "agents"
@@ -44,7 +42,6 @@ export type Page =
 
 const NAV: { page: Page; label: string; icon: typeof LayoutDashboard }[] = [
   { page: "overview", label: "Overview", icon: LayoutDashboard },
-  { page: "quota", label: "Quota", icon: Gauge },
   { page: "activity", label: "Activity", icon: Activity },
   { page: "models", label: "Models", icon: Cpu },
   { page: "agents", label: "Agents", icon: Bot },

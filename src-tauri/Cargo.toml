@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "1.1.0"
+version = "2.0.0"
 description = "Chronotile - OpenCode usage analytics"
 authors = ["xterr design"]
 license = ""
@@ -18,7 +18,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.6.3", features = [] }
 
 [dependencies]
-serde_json = "1.0"
+# Correctly rounded float parsing: costs match the API to the last bit.
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.11.3", features = [] }
@@ -27,7 +28,15 @@ rusqlite = { version = "0.40.2", features = ["bundled"] }
 dirs = "6.0.0"
 tauri-plugin-dialog = "2.7.2"
 chrono = "0.4.45"
-tokio = { version = "1.53.1", features = ["sync", "time"] }
+tokio = { version = "1.53.1", features = ["sync", "time", "rt", "macros"] }
+# reqwest 0.13 has no `rustls-tls` feature. `rustls` would pull aws-lc-rs (a
+# cmake/C build); the updater plugin already ships rustls with ring, so use
+# that provider instead (installed in `api::client::Http::new`).
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+futures-util = "0.3"
+thiserror = "2"
+base64 = "0.22"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"

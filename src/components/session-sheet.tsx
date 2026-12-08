@@ -1,5 +1,14 @@
-import { AlertCircle, Bot, FileDiff, User, Wrench } from "lucide-react"
+import {
+  AlertCircle,
+  Bot,
+  Info,
+  Shrink,
+  Sparkles,
+  Terminal,
+  User,
+} from "lucide-react"
 
+import { TranscriptPart } from "@/components/transcript-part"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -11,90 +20,116 @@ import {
 } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useInfiniteQuery } from "@tanstack/react-query"
-import { api, type PartView, type SessionRow } from "@/lib/api"
-import {
-  formatCost,
-  formatCount,
-  formatDuration,
-  formatTokens,
-} from "@/lib/format"
+import { api, type MessageView, type SessionRow } from "@/lib/api"
+import { formatCost, formatTokens } from "@/lib/format"
+import { cn } from "@/lib/utils"
 
-/** Messages per page. */
+/** Messages per page; the API caps a page at 200. */
 const PAGE_SIZE = 50
+
+/** Header icon and label per message kind; unknown kinds fall back to a notice. */
+function messageHeader(message: MessageView): { icon: typeof Bot; label: string } {
+  switch (message.kind) {
+    case "user":
+      return { icon: User, label: "You" }
+    case "assistant":
+      return { icon: Bot, label: message.model ?? "assistant" }
+    case "shell":
+      return { icon: Terminal, label: "Shell" }
+    case "skill":
+      return { icon: Sparkles, label: "Skill" }
+    case "compaction":
+      return { icon: Shrink, label: "Compaction" }
+    default:
+      return { icon: Info, label: message.kind }
+  }
+}
+
+function Message({ message }: { message: MessageView }) {
+  // Status lines (turn ended, agent or model switched, …) are not speech; they
+  // read as a divider between turns rather than as a message card.
+  const noticeOnly =
+    message.parts.length > 0 && message.parts.every((part) => part.kind === "notice")
+  if (noticeOnly) {
+    return (
+      <div className="flex flex-col gap-1 py-0.5">
+        {message.parts.map((part, index) => (
+          <TranscriptPart key={index} part={part} />
+        ))}
+      </div>
+    )
+  }
+
+  const { icon: Icon, label } = messageHeader(message)
+  const isUser = message.kind === "user"
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Icon className={cn("size-3.5", isUser && "text-primary")} />
+        <span className="font-medium text-foreground">{label}</span>
+        {message.agent && !isUser && (
+          <Badge variant="secondary" className="h-4 px-1 text-[10px]">
+            {message.agent}
+          </Badge>
+        )}
+        <span className="ml-auto flex items-center gap-2 tabular-nums">
+          {message.tokens !== null && message.tokens > 0 && (
+            <span>{formatTokens(message.tokens)} tokens</span>
+          )}
+          {message.cost !== null && message.cost > 0 && (
+            <span>{formatCost(message.cost)}</span>
+          )}
+          {new Date(message.timeCreated).toLocaleTimeString("en-US", {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}
+        </span>
+      </div>
+      {message.error && (
+        <div className="flex items-center gap-1.5 text-xs text-destructive">
+          <AlertCircle className="size-3" />
+          {message.error}
+        </div>
+      )}
+      <div
+        className={cn(
+          "flex flex-col gap-1.5 rounded-lg border p-3",
+          isUser && "border-primary/30 bg-primary/5"
+        )}
+      >
+        {message.parts.length === 0 ? (
+          <p className="text-xs text-muted-foreground italic">no content</p>
+        ) : (
+          message.parts.map((part, index) => (
+            <TranscriptPart key={index} part={part} />
+          ))
+        )}
+      </div>
+    </div>
+  )
+}
 
 interface SessionSheetProps {
   session: SessionRow | null
-  dbPath: string | null
   onClose: () => void
 }
 
-function ToolPart({ part }: { part: PartView }) {
-  return (
-    <div className="flex items-center gap-2 rounded-md bg-muted/60 px-2 py-1 text-xs">
-      <Wrench className="size-3 shrink-0 text-muted-foreground" />
-      <span className="font-medium">{part.tool}</span>
-      {part.title && (
-        <span className="truncate text-muted-foreground">{part.title}</span>
-      )}
-      <span className="ml-auto flex shrink-0 items-center gap-2">
-        {part.status === "error" && (
-          <Badge variant="destructive" className="h-4 px-1 text-[10px]">
-            error
-          </Badge>
-        )}
-        {part.durationMs !== null && (
-          <span className="text-muted-foreground tabular-nums">
-            {formatDuration(part.durationMs)}
-          </span>
-        )}
-      </span>
-    </div>
-  )
-}
-
-function MessagePart({ part }: { part: PartView }) {
-  if (part.kind === "tool") return <ToolPart part={part} />
-  if (part.kind === "patch") {
-    return (
-      <div className="flex items-center gap-2 rounded-md bg-muted/60 px-2 py-1 text-xs text-muted-foreground">
-        <FileDiff className="size-3 shrink-0" />
-        {part.files ?? 0} file{(part.files ?? 0) === 1 ? "" : "s"} changed
-      </div>
-    )
-  }
-  if (part.kind === "reasoning") {
-    return (
-      <div className="border-l-2 border-muted pl-2 text-xs text-muted-foreground italic">
-        <p className="whitespace-pre-wrap">{part.text}</p>
-        {part.truncated && <span className="not-italic">…</span>}
-      </div>
-    )
-  }
-  return (
-    <div className="text-sm">
-      <p className="whitespace-pre-wrap">{part.text}</p>
-      {part.truncated && (
-        <span className="text-muted-foreground">… truncated</span>
-      )}
-    </div>
-  )
-}
-
-export function SessionSheet({ session, dbPath, onClose }: SessionSheetProps) {
-  const enabled = session !== null && dbPath !== null
+export function SessionSheet({ session, onClose }: SessionSheetProps) {
   const detail = useInfiniteQuery({
-    queryKey: ["sessionDetail", dbPath, session?.id],
-    initialPageParam: 0,
+    queryKey: ["sessionMessages", session?.serviceKey, session?.id],
+    initialPageParam: null as string | null,
     queryFn: ({ pageParam }) =>
-      api.sessionDetail(dbPath ?? "", session?.id ?? "", pageParam, PAGE_SIZE),
-    getNextPageParam: (last, pages) =>
-      last.hasMore ? pages.length * PAGE_SIZE : undefined,
-    enabled,
+      api.sessionMessages({
+        serviceKey: session?.serviceKey ?? "",
+        sessionId: session?.id ?? "",
+        cursor: pageParam ?? undefined,
+        limit: PAGE_SIZE,
+      }),
+    getNextPageParam: (last) => last.cursor ?? undefined,
+    enabled: session !== null,
   })
 
   const messages = detail.data?.pages.flatMap((page) => page.messages) ?? []
-  const total = detail.data?.pages[0]?.total ?? 0
-  const unavailable = detail.data?.pages[0]?.unavailable ?? null
 
   return (
     <Sheet
@@ -114,8 +149,8 @@ export function SessionSheet({ session, dbPath, onClose }: SessionSheetProps) {
           <SheetDescription>
             {session && (
               <>
-                {formatCost(session.cost)} · {formatTokens(session.totalTokens)}{" "}
-                tokens · {formatCount(total)} messages
+                {formatCost(session.cost)} · {formatTokens(session.tokens)}{" "}
+                tokens · {session.serviceName}
               </>
             )}
           </SheetDescription>
@@ -131,66 +166,9 @@ export function SessionSheet({ session, dbPath, onClose }: SessionSheetProps) {
           {detail.error && (
             <p className="text-sm text-destructive">{String(detail.error)}</p>
           )}
-          {!detail.isLoading && unavailable && (
-            <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
-              {unavailable}
-            </p>
-          )}
-          {!detail.isLoading &&
-            !unavailable &&
-            messages.map((message) => (
-              <div key={message.id} className="flex flex-col gap-1.5">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  {message.role === "user" ? (
-                    <User className="size-3.5 text-primary" />
-                  ) : (
-                    <Bot className="size-3.5" />
-                  )}
-                  <span className="font-medium text-foreground">
-                    {message.role === "user"
-                      ? "You"
-                      : (message.model ?? "assistant")}
-                  </span>
-                  {message.agent && message.role === "assistant" && (
-                    <Badge variant="secondary" className="h-4 px-1 text-[10px]">
-                      {message.agent}
-                    </Badge>
-                  )}
-                  <span className="ml-auto flex items-center gap-2 tabular-nums">
-                    {message.role === "assistant" && message.cost > 0 && (
-                      <span>{formatCost(message.cost)}</span>
-                    )}
-                    {new Date(message.timeCreated).toLocaleTimeString("en-US", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </span>
-                </div>
-                {message.error && (
-                  <div className="flex items-center gap-1.5 text-xs text-destructive">
-                    <AlertCircle className="size-3" />
-                    {message.error}
-                  </div>
-                )}
-                <div
-                  className={`flex flex-col gap-1.5 rounded-lg border p-3 ${
-                    message.role === "user"
-                      ? "border-primary/30 bg-primary/5"
-                      : ""
-                  }`}
-                >
-                  {message.parts.length === 0 ? (
-                    <p className="text-xs text-muted-foreground italic">
-                      no content
-                    </p>
-                  ) : (
-                    message.parts.map((part, index) => (
-                      <MessagePart key={index} part={part} />
-                    ))
-                  )}
-                </div>
-              </div>
-            ))}
+          {messages.map((message) => (
+            <Message key={message.id} message={message} />
+          ))}
           {detail.hasNextPage ? (
             <Button
               variant="outline"
@@ -199,9 +177,7 @@ export function SessionSheet({ session, dbPath, onClose }: SessionSheetProps) {
               disabled={detail.isFetchingNextPage}
               onClick={() => void detail.fetchNextPage()}
             >
-              {detail.isFetchingNextPage
-                ? "Loading…"
-                : `Load more (${formatCount(total - messages.length)} left)`}
+              {detail.isFetchingNextPage ? "Loading…" : "Load more"}
             </Button>
           ) : null}
         </div>

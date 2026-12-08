@@ -26,15 +26,10 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart"
 import { useQuery } from "@tanstack/react-query"
-import { api, type RangeArgs, type TokenTotals } from "@/lib/api"
-import {
-  formatCost,
-  formatCostMode,
-  formatCount,
-  formatTokens,
-  resolveCost,
-} from "@/lib/format"
+import { api, type RangeArgs } from "@/lib/api"
+import { formatCost, formatCount, formatTokens, sumTokens } from "@/lib/format"
 import { heatmapWindowStart } from "@/lib/heatmap"
+import { addDays } from "@/lib/range"
 import { useDashboard, type RangePreset } from "@/state/dashboard-context"
 import { useSettings } from "@/state/settings-context"
 
@@ -45,16 +40,6 @@ const RANGE_TITLES: Record<RangePreset, string> = {
   mtd: "Month to date",
   all: "All time",
   custom: "Custom range",
-}
-
-function sumTokens(tokens: TokenTotals): number {
-  return (
-    tokens.input +
-    tokens.output +
-    tokens.reasoning +
-    tokens.cacheRead +
-    tokens.cacheWrite
-  )
 }
 
 const costConfig = {
@@ -70,11 +55,10 @@ const tokenConfig = {
 } satisfies ChartConfig
 
 export function OverviewPage() {
-  const { rangeArgs, activePaths, range, anchor, selectedProject } =
+  const { rangeArgs, activeServices, range, anchor, selectedProject } =
     useDashboard()
   const { settings } = useSettings()
-  const costMode = settings.costMode
-  const enabled = activePaths.length > 0
+  const enabled = activeServices.length > 0
   const overview = useQuery({
     queryKey: ["overview", rangeArgs],
     queryFn: () => api.overview(rangeArgs),
@@ -88,13 +72,13 @@ export function OverviewPage() {
 
   /* The previous period is the same span immediately before this one. "All time"
      has nothing to compare against, so the comparison is simply absent there
-     rather than invented. */
+     rather than invented. `to` is exclusive; an open range ends tomorrow. */
   const previousArgs = useMemo<RangeArgs | null>(() => {
     if (rangeArgs.from === undefined) return null
-    const to = rangeArgs.to ?? anchor
+    const to = rangeArgs.to ?? addDays(anchor, 1)
     const span = to - rangeArgs.from
     if (span <= 0) return null
-    return { ...rangeArgs, from: rangeArgs.from - span, to: rangeArgs.from - 1 }
+    return { ...rangeArgs, from: rangeArgs.from - span, to: rangeArgs.from }
   }, [rangeArgs, anchor])
 
   const previous = useQuery({
@@ -103,21 +87,25 @@ export function OverviewPage() {
     enabled: enabled && previousArgs !== null,
   })
 
-  const changeVs = (current: number | undefined, before: number | undefined) => {
-    if (current === undefined || before === undefined || before <= 0) return null
+  const changeVs = (
+    current: number | undefined,
+    before: number | undefined
+  ) => {
+    if (current === undefined || before === undefined || before <= 0)
+      return null
     return (current - before) / before
   }
 
   const heatmapArgs = useMemo<RangeArgs>(() => {
     const args: RangeArgs = {
-      dbPaths: activePaths,
+      services: activeServices,
       from: heatmapWindowStart(anchor).getTime(),
     }
     if (selectedProject) {
       args.project = selectedProject
     }
     return args
-  }, [activePaths, anchor, selectedProject])
+  }, [activeServices, anchor, selectedProject])
   const heatmap = useQuery({
     queryKey: ["dailySeries", heatmapArgs],
     queryFn: () => api.dailySeries(heatmapArgs),
@@ -137,8 +125,8 @@ export function OverviewPage() {
     const beforeTokens = sumTokens(previous.data.tokens)
     if (nowTokens <= 0 || beforeTokens <= 0) return null
 
-    const nowCost = resolveCost(data, costMode)
-    const beforeCost = resolveCost(previous.data, costMode)
+    const nowCost = data.cost
+    const beforeCost = previous.data.cost
     const nowRate = nowCost / nowTokens
     const beforeRate = beforeCost / beforeTokens
     const total = nowCost - beforeCost
@@ -149,32 +137,37 @@ export function OverviewPage() {
       usage: (nowTokens - beforeTokens) * beforeRate,
       rate: (nowRate - beforeRate) * nowTokens,
     }
-  }, [data, previous.data, costMode])
+  }, [data, previous.data])
+  /* OpenCode v2 counts only uncached prompt tokens as input; tokens written to
+     the cache were sent fresh too, so they belong in the denominator. */
   const cacheHit = data
     ? data.tokens.cacheRead /
-      Math.max(1, data.tokens.input + data.tokens.cacheRead)
+      Math.max(
+        1,
+        data.tokens.input + data.tokens.cacheRead + data.tokens.cacheWrite
+      )
     : 0
 
   const dailyRows = useMemo(
     () =>
       (daily.data ?? []).map((d) => ({
         date: d.date,
-        cost: resolveCost(d, costMode),
+        cost: d.cost,
         input: d.tokens.input,
         output: d.tokens.output,
         reasoning: d.tokens.reasoning,
         cacheRead: d.tokens.cacheRead,
         cacheWrite: d.tokens.cacheWrite,
       })),
-    [daily.data, costMode]
+    [daily.data]
   )
 
   return (
     <div className="flex flex-col gap-4">
       {/* The two headline figures get a row to themselves: their values are the
-          longest ones on the page ("$1.23k / $1.23k" in both-cost mode) and they
-          were being squeezed next to the small counters, which in turn had no
-          room left for seven-digit counts. Columns key off the container rather
+          longest ones on the page and they were being squeezed next to the
+          small counters, which in turn had no room left for seven-digit
+          counts. Columns key off the container rather
           than the viewport because collapsing the sidebar changes the space
           available here by 200px at an unchanged window size. */}
       <div className="@container/stats flex flex-col gap-3">
@@ -182,17 +175,10 @@ export function OverviewPage() {
           <StatCard
             emphasis="primary"
             label="Total cost"
-            delta={changeVs(
-              data ? resolveCost(data, costMode) : undefined,
-              previous.data ? resolveCost(previous.data, costMode) : undefined
-            )}
-            value={data ? formatCostMode(data, costMode) : null}
+            delta={changeVs(data?.cost, previous.data?.cost)}
+            value={data ? formatCost(data.cost) : null}
             hint={
-              data
-                ? costMode === "both"
-                  ? "estimated / reported"
-                  : `across ${formatCount(data.sessions)} sessions`
-                : undefined
+              data ? `across ${formatCount(data.sessions)} sessions` : undefined
             }
           />
           <StatCard
@@ -200,13 +186,7 @@ export function OverviewPage() {
             label="Tokens"
             delta={changeVs(
               totalTokens || undefined,
-              previous.data
-                ? previous.data.tokens.input +
-                  previous.data.tokens.output +
-                  previous.data.tokens.reasoning +
-                  previous.data.tokens.cacheRead +
-                  previous.data.tokens.cacheWrite
-                : undefined
+              previous.data ? sumTokens(previous.data.tokens) : undefined
             )}
             value={data ? formatTokens(totalTokens) : null}
             hint={
@@ -216,11 +196,16 @@ export function OverviewPage() {
             }
           />
         </div>
-        <div className="grid grid-cols-2 gap-3 @2xl/stats:grid-cols-3 @4xl/stats:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 @2xl/stats:grid-cols-3 @5xl/stats:grid-cols-6">
           <StatCard
             label="Saved by caching"
             value={data ? formatCost(data.cacheSavings) : null}
             hint="versus sending every cached token fresh"
+          />
+          <StatCard
+            label="Steps"
+            delta={changeVs(data?.steps, previous.data?.steps)}
+            value={data ? formatCount(data.steps) : null}
           />
           <StatCard
             label="Prompts"
@@ -323,7 +308,7 @@ export function OverviewPage() {
                 <YAxis
                   tickLine={false}
                   axisLine={false}
-                  width={50}
+                  width={64}
                   tickFormatter={(value: number) => formatTokens(value)}
                 />
                 <ChartTooltip

@@ -29,15 +29,15 @@ import { formatCount, formatDate } from "@/lib/format"
 import { useDashboard } from "@/state/dashboard-context"
 
 const loadsConfig = {
-  viaTask: { label: "Preloaded by task", color: "var(--chart-1)" },
-  direct: { label: "Invoked directly", color: "var(--chart-3)" },
+  byAgent: { label: "Loaded by an agent", color: "var(--chart-1)" },
+  byUser: { label: "Attached by you", color: "var(--chart-3)" },
 } satisfies ChartConfig
 
 const TOP_SKILLS = 15
 
 export function SkillsPage() {
-  const { rangeArgs, activePaths } = useDashboard()
-  const enabled = activePaths.length > 0
+  const { rangeArgs, activeServices } = useDashboard()
+  const enabled = activeServices.length > 0
   const skills = useQuery({
     queryKey: ["skillStats", rangeArgs],
     queryFn: () => api.skillStats(rangeArgs),
@@ -54,7 +54,7 @@ export function SkillsPage() {
           <CardTitle>Skills</CardTitle>
           <CardDescription>
             No skill usage recorded in this range. Skills are counted when an
-            agent preloads them into a task or invokes one directly.
+            agent loads one or you attach one to a prompt.
           </CardDescription>
         </CardHeader>
       </Card>
@@ -85,16 +85,16 @@ export function SkillsPage() {
               />
               <ChartTooltip content={<ChartTooltipContent />} />
               <Bar
-                dataKey="viaTask"
+                dataKey="byAgent"
                 stackId="loads"
-                fill="var(--color-viaTask)"
+                fill="var(--color-byAgent)"
                 radius={2}
                 {...chartSeriesAnimation}
               />
               <Bar
-                dataKey="direct"
+                dataKey="byUser"
                 stackId="loads"
-                fill="var(--color-direct)"
+                fill="var(--color-byUser)"
                 radius={2}
                 {...chartSeriesAnimation}
               />
@@ -116,8 +116,8 @@ export function SkillsPage() {
               <TableRow>
                 <TableHead>Skill</TableHead>
                 <TableHead className="text-right">Loads</TableHead>
-                <TableHead className="text-right">Via task</TableHead>
-                <TableHead className="text-right">Direct</TableHead>
+                <TableHead className="text-right">By agent</TableHead>
+                <TableHead className="text-right">By user</TableHead>
                 <TableHead className="text-right">Sessions</TableHead>
                 <TableHead className="text-right">Projects</TableHead>
                 <TableHead className="text-right">First used</TableHead>
@@ -134,10 +134,10 @@ export function SkillsPage() {
                     {formatCount(skill.loads)}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {formatCount(skill.viaTask)}
+                    {formatCount(skill.byAgent)}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {formatCount(skill.direct)}
+                    {formatCount(skill.byUser)}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {formatCount(skill.sessions)}

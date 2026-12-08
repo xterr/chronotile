@@ -1,9 +1,9 @@
 import { useState } from "react"
 
 import { AppSidebar, type Page } from "@/components/app-sidebar"
-import { ProfileMenu } from "@/components/profile-menu"
 import { ProjectPicker } from "@/components/project-picker"
 import { RangePicker } from "@/components/range-picker"
+import { ServiceMenu } from "@/components/service-menu"
 import { UpdatePrompt } from "@/components/update-prompt"
 import {
   SidebarInset,
@@ -17,8 +17,6 @@ import { ModelsPage } from "@/pages/models"
 import { OverviewPage } from "@/pages/overview"
 import { ProjectsPage } from "@/pages/projects"
 import { FilesPage } from "@/pages/files"
-import { usePricingRefresh } from "@/hooks/use-pricing-refresh"
-import { QuotaPage } from "@/pages/quota"
 import { ReliabilityPage } from "@/pages/reliability"
 import { SessionsPage } from "@/pages/sessions"
 import { SettingsPage } from "@/pages/settings"
@@ -38,7 +36,6 @@ const PAGES: Record<Page, { title: string; component: () => React.ReactNode }> =
     skills: { title: "Skills", component: SkillsPage },
     projects: { title: "Projects", component: ProjectsPage },
     sessions: { title: "Sessions", component: SessionsPage },
-    quota: { title: "Quota", component: QuotaPage },
     files: { title: "Files", component: FilesPage },
     reliability: { title: "Reliability", component: ReliabilityPage },
     settings: { title: "Settings", component: SettingsPage },
@@ -47,8 +44,14 @@ const PAGES: Record<Page, { title: string; component: () => React.ReactNode }> =
 function Shell() {
   const [page, setPage] = useState<Page>("overview")
   const [scrolled, setScrolled] = useState(false)
-  const { profiles, loadingProfiles, activePaths } = useDashboard()
-  usePricingRefresh(activePaths.length > 0)
+  const { services, loadingServices } = useDashboard()
+  /* Analytics read the local cache, so they stay useful while a service is
+     offline. Only a setup with nothing running and nothing cached is empty. */
+  const empty =
+    !loadingServices &&
+    !services.some(
+      (service) => service.status === "online" || service.sessions > 0
+    )
   const Current = PAGES[page].component
 
   return (
@@ -67,7 +70,7 @@ function Shell() {
           <div className="ml-auto flex items-center gap-2">
             <ProjectPicker />
             <RangePicker />
-            <ProfileMenu />
+            <ServiceMenu />
           </div>
         </header>
         <main
@@ -76,10 +79,8 @@ function Shell() {
         >
           {page === "settings" ? (
             <Current />
-          ) : !loadingProfiles && profiles.length === 0 ? (
-            <EmptyState message="No opencode database or Claude Code folder found. Add one in Settings." />
-          ) : !loadingProfiles && activePaths.length === 0 ? (
-            <EmptyState message="No source selected. Pick one in the sources menu." />
+          ) : empty ? (
+            <EmptyState message="No OpenCode service is running. Start OpenCode and Chronotile connects automatically." />
           ) : (
             <Current />
           )}

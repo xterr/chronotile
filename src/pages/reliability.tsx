@@ -1,6 +1,7 @@
 import { useMemo } from "react"
 import { Pie, PieChart } from "recharts"
 
+import { OutcomesCard } from "@/components/outcomes-card"
 import { StatCard } from "@/components/stat-card"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -33,8 +34,8 @@ import { chartColor, formatCount, formatPercent } from "@/lib/format"
 import { useDashboard } from "@/state/dashboard-context"
 
 export function ReliabilityPage() {
-  const { rangeArgs, activePaths } = useDashboard()
-  const enabled = activePaths.length > 0
+  const { rangeArgs, activeServices } = useDashboard()
+  const enabled = activeServices.length > 0
   const report = useQuery({
     queryKey: ["reliability", rangeArgs],
     queryFn: () => api.reliability(rangeArgs),
@@ -46,8 +47,8 @@ export function ReliabilityPage() {
     enabled,
   })
   const context = useQuery({
-    queryKey: ["contextHealth", activePaths],
-    queryFn: () => api.contextHealth(activePaths),
+    queryKey: ["contextHealth", rangeArgs],
+    queryFn: () => api.contextHealth(rangeArgs),
     enabled,
   })
   const details = useQuery({
@@ -59,8 +60,8 @@ export function ReliabilityPage() {
   const data = report.data
   const totalErrors = data?.errors.reduce((sum, e) => sum + e.count, 0) ?? 0
   const errorRate =
-    overview.data && overview.data.messages > 0
-      ? (totalErrors / overview.data.messages) * 100
+    overview.data && overview.data.steps > 0
+      ? (totalErrors / overview.data.steps) * 100
       : null
 
   const { config, chartData } = useMemo(() => {
@@ -74,23 +75,27 @@ export function ReliabilityPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <StatCard
-          label="Errored messages"
+          label="Errored steps"
           value={data ? formatCount(totalErrors) : null}
         />
         <StatCard
           label="Error rate"
           value={errorRate !== null ? `${errorRate.toFixed(2)}%` : null}
-          hint="of assistant messages"
+          hint="of assistant steps"
         />
         <StatCard
           label="Auto compactions"
           value={data ? formatCount(data.compactionsAuto) : null}
         />
         <StatCard
-          label="Overflow compactions"
-          value={data ? formatCount(data.compactionsOverflow) : null}
+          label="Manual compactions"
+          value={data ? formatCount(data.compactionsManual) : null}
+        />
+        <StatCard
+          label="Failed compactions"
+          value={data ? formatCount(data.compactionsFailed) : null}
         />
         <StatCard
           label="Retries"
@@ -98,41 +103,44 @@ export function ReliabilityPage() {
         />
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Error breakdown</CardTitle>
-          <CardDescription>Assistant message errors by type</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {chartData.length === 0 ? (
-            <p className="py-12 text-center text-sm text-muted-foreground">
-              No errors in the selected range.
-            </p>
-          ) : (
-            <ChartContainer config={config} className="mx-auto h-72 w-full">
-              <PieChart>
-                <ChartTooltip content={<ChartTooltipContent />} />
-                <Pie
-                  data={chartData}
-                  dataKey="count"
-                  nameKey="name"
-                  innerRadius={55}
-                  strokeWidth={2}
-                  {...chartSeriesAnimation}
-                />
-                <ChartLegend content={<ChartLegendContent nameKey="name" />} />
-              </PieChart>
-            </ChartContainer>
-          )}
-        </CardContent>
-      </Card>
-      {context.data && context.data.messages > 0 ? (
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Error breakdown</CardTitle>
+            <CardDescription>Assistant step errors by type</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {chartData.length === 0 ? (
+              <p className="py-12 text-center text-sm text-muted-foreground">
+                No errors in the selected range.
+              </p>
+            ) : (
+              <ChartContainer config={config} className="mx-auto h-72 w-full">
+                <PieChart>
+                  <ChartTooltip content={<ChartTooltipContent />} />
+                  <Pie
+                    data={chartData}
+                    dataKey="count"
+                    nameKey="name"
+                    innerRadius={55}
+                    strokeWidth={2}
+                    {...chartSeriesAnimation}
+                  />
+                  <ChartLegend content={<ChartLegendContent nameKey="name" />} />
+                </PieChart>
+              </ChartContainer>
+            )}
+          </CardContent>
+        </Card>
+        {data ? <OutcomesCard outcomes={data.outcomes} /> : null}
+      </div>
+      {context.data && context.data.steps > 0 ? (
         <Card>
           <CardHeader>
             <CardTitle>Context window pressure</CardTitle>
             <CardDescription>
-              How full each prompt was against its model's limit, over the last{" "}
-              {context.data.windowDays} days
+              How full each step's prompt was against its model's limit, in
+              the selected range
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
@@ -154,7 +162,7 @@ export function ReliabilityPage() {
               <StatCard
                 label={`Above ${formatPercent(context.data.nearLimitFraction)}`}
                 value={formatCount(context.data.nearLimit)}
-                hint="messages at risk of context rot"
+                hint="steps at risk of context rot"
               />
             </div>
             <span className="text-xs text-muted-foreground">
@@ -170,15 +178,14 @@ export function ReliabilityPage() {
           <CardHeader>
             <CardTitle>What actually failed</CardTitle>
             <CardDescription>
-              Most frequent failures, with the message opencode or Claude Code
-              recorded
+              Most frequent failures, with the message OpenCode recorded
             </CardDescription>
           </CardHeader>
           <CardContent>
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-28">Source</TableHead>
+                  <TableHead className="w-28">Scope</TableHead>
                   <TableHead className="w-44">Name</TableHead>
                   <TableHead>Message</TableHead>
                   <TableHead className="text-right">Count</TableHead>

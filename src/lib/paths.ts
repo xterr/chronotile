@@ -13,10 +13,11 @@ export function middleTruncatePath(path: string, head = 3, tail = 3): string {
   return `${prefix}${parts.slice(0, head).join(sep)}${sep}…${sep}${parts.slice(-tail).join(sep)}`
 }
 
-export function projectDisplayName(name: string, worktree: string): string {
+/** A project's name, falling back to the last segment of its canonical path. */
+export function projectDisplayName(name: string, canonical: string): string {
   if (name) return name
-  if (!worktree || worktree === "/") return "global"
-  return basename(worktree)
+  if (!canonical || canonical === "/") return "global"
+  return basename(canonical)
 }
 
 function looksLikePath(value: string): boolean {

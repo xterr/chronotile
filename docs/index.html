@@ -16,8 +16,8 @@
   <meta property="og:description" content="A native desktop dashboard for opencode: cost, tokens, models, tools, sessions, and skills — tiled by day. Local, read-only, no telemetry." />
   <meta property="og:url" content="https://xterr.github.io/chronotile/" />
   <meta property="og:image" content="https://xterr.github.io/chronotile/screenshot.png" />
-  <meta property="og:image:width" content="1440" />
-  <meta property="og:image:height" content="940" />
+  <meta property="og:image:width" content="2880" />
+  <meta property="og:image:height" content="2080" />
 
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Chronotile — Local usage analytics for opencode" />
@@ -892,7 +892,7 @@
         </h1>
 
         <p class="hero-sub">
-          Cost, tokens, models, agents, tools, skills, and sessions — tiled by day. A native desktop dashboard for the data opencode already keeps on your disk.
+          Cost, tokens, models, agents, tools, skills, and sessions, tiled by day. A native desktop dashboard for the usage data your OpenCode services already keep. Requires OpenCode v2.
         </p>
 
         <div class="hero-trust">
@@ -1024,8 +1024,8 @@
             </div>
             <img
               src="screenshot.png"
-              alt="Chronotile dashboard: stat cards, daily cost area chart, daily token bar chart, and a 12-month contribution-style heatmap."
-              width="1440" height="940"
+              alt="Chronotile overview with demo data: stat cards with period-over-period change, daily cost and token charts, and a 12-month spend heatmap."
+              width="1440" height="1040"
               loading="eager" decoding="async" fetchpriority="high"
             />
           </div>
@@ -1056,32 +1056,32 @@
             <div class="feature-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20"/><path d="M17 6.5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
             </div>
-            <h3>The cost opencode hides</h3>
-            <p>Subscription and OAuth-plan messages are stored as <code>$0</code> — on a real database, most of them. Chronotile prices their tokens from models.dev and shows reported and estimated side by side.</p>
+            <h3>The cost opencode recorded</h3>
+            <p>OpenCode records a cost for every message, subscription and OAuth-plan traffic included. Chronotile shows exactly that number. No price catalog, no estimates.</p>
           </article>
 
           <article class="feature">
             <div class="feature-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m13 2-3 8h5l-3 12 9-14h-6l3-6H13Z"/></svg>
             </div>
-            <h3>Instant on multi-GB databases</h3>
-            <p>An incremental rollup cache answers every query in milliseconds, no matter how large your history grows.</p>
+            <h3>Instant, and always current</h3>
+            <p>An aggregate rollup cache answers every query in milliseconds, no matter how large your history grows. Live events from OpenCode keep it up to date.</p>
           </article>
 
           <article class="feature">
             <div class="feature-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg>
             </div>
-            <h3>Local &amp; read-only</h3>
-            <p>Your opencode databases are opened read-only — nothing is modified. No usage data ever leaves your machine; the app makes two requests, an update check and a public price list<a class="fn" href="#privacy" aria-label="Footnote: about the network requests">*</a>.</p>
+            <h3>Local, with no content on disk</h3>
+            <p>Chronotile only reads from your OpenCode services. The cache stores aggregates, never conversation content, titles, or transcripts. The only other network request is an update check<a class="fn" href="#privacy" aria-label="Footnote: about the network requests">*</a>.</p>
           </article>
 
           <article class="feature">
             <div class="feature-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><circle cx="3.5" cy="6" r="1.5"/><circle cx="3.5" cy="12" r="1.5"/><circle cx="3.5" cy="18" r="1.5"/></svg>
             </div>
-            <h3>Session tree &amp; transcripts</h3>
-            <p>Expand any session into its subagent children, then read the whole conversation: messages, tool calls with durations, reasoning, file patches, and errors.</p>
+            <h3>Live sessions &amp; transcripts</h3>
+            <p>Search sessions, expand any one into its subagent children, then read the whole conversation: messages, tool calls with durations, reasoning, shell commands, and errors. All of it loads live from the API and is never stored.</p>
           </article>
 
           <article class="feature">
@@ -1096,8 +1096,8 @@
             <div class="feature-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>
             </div>
-            <h3>Multiple databases</h3>
-            <p>Auto-detects the default opencode DB and lets you register any number more — e.g. per-profile databases from <a href="https://xterr.github.io/ocp/" target="_blank" rel="noopener noreferrer">ocp</a>. Switch with one click, or rebuild a source's index on demand.</p>
+            <h3>Multiple services</h3>
+            <p>Auto-detects the default OpenCode service and any <a href="https://xterr.github.io/ocp/" target="_blank" rel="noopener noreferrer">ocp</a> profiles, and lets you add more by registration file or remote URL and password. A service that isn't running shows as offline. Chronotile never starts one.</p>
           </article>
 
           <article class="feature">
@@ -1105,7 +1105,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.5L18.5 9l-4.6 1.5L12 15l-1.9-4.5L5.5 9l4.6-1.5L12 3Z"/><path d="M18 16l.9 2.1L21 19l-2.1.9L18 22l-.9-2.1L15 19l2.1-.9L18 16Z"/></svg>
             </div>
             <h3>Skill analytics</h3>
-            <p>Which skills actually get loaded, and how — preloaded by a task or invoked directly — with sessions, projects, and first/last use per skill.</p>
+            <p>Which skills actually get used, and how: loaded by an agent or attached by you. Sessions, projects, and first/last use per skill.</p>
           </article>
 
           <article class="feature">
@@ -1113,7 +1113,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v2"/><path d="M14 3v2"/><path d="M10 19v2"/><path d="M14 19v2"/><path d="M3 10h2"/><path d="M3 14h2"/><path d="M19 10h2"/><path d="M19 14h2"/></svg>
             </div>
             <h3>Models down to the variant</h3>
-            <p>Per-model and per-agent cost, tokens, and median output tok/s measured from your own traffic — expandable into each reasoning-effort variant.</p>
+            <p>Per-model and per-agent cost and tokens, plus median output tok/s and time to first token measured from your own traffic. Models expand into each reasoning-effort variant.</p>
           </article>
 
           <article class="feature">
@@ -1133,27 +1133,28 @@
       <div class="container">
         <div class="section-head">
           <span class="eyebrow">How it works</span>
-          <h2>A read-only mirror, not a live query.</h2>
-          <p>The dashboard never touches your opencode database at query time. That's why it stays fast.</p>
+          <h2>The OpenCode API in, aggregates out.</h2>
+          <p>The dashboard reads from a small local cache of numbers, never from OpenCode directly. That's why it stays fast.</p>
+          <p>2.0 is a breaking release: 1.x read OpenCode v1 databases, while 2.x works only with OpenCode v2, which migrates v1 history itself.</p>
         </div>
 
         <ol class="steps">
           <li class="step">
-            <div class="step-num">01 — Ingest</div>
-            <h3>Rust engine mirrors opencode</h3>
-            <p>A Rust ingest engine opens each opencode SQLite database <strong>read-only</strong> and mirrors it into a compact local rollup cache — roughly <code>15 MB</code> per <code>10 GB</code> of sources.</p>
+            <div class="step-num">01 — Sync</div>
+            <h3>Sessions over HTTP, folded in memory</h3>
+            <p>Chronotile fetches each changed session from your OpenCode service and folds its messages into aggregates in memory. Only ids, names, file paths, error types, and numbers reach <code>cache-v2.db</code>. No conversation content is stored.</p>
           </li>
 
           <li class="step">
-            <div class="step-num">02 — Incremental</div>
-            <h3>Indexed range scans, not full rescans</h3>
-            <p>Every cycle is an indexed range scan past a stored <code>rowid</code> watermark — never a full rescan. In-flight messages wait until their cost and tokens are final. A cycle runs every <code>60 s</code>, or whenever you hit refresh.</p>
+            <div class="step-num">02 — Replace</div>
+            <h3>One session, one transaction</h3>
+            <p>When a session changes, it's refetched and its aggregates are replaced in a single transaction, so nothing is counted twice. Deleted sessions are reconciled away. Updates arrive from OpenCode's live event stream, with a <code>5 min</code> fallback sync and a manual refresh.</p>
           </li>
 
           <li class="step">
             <div class="step-num">03 — Query</div>
             <h3>Dashboard reads from the cache</h3>
-            <p>The UI never queries opencode directly — it reads only from the local rollup, and polls the ingest status every <code>5 s</code> so new data lands on its own. Instant, even alongside a running opencode.</p>
+            <p>Every analytics page reads only the local cache. The session browser and transcripts are the exception: they load live from the API each time, and nothing is kept.</p>
           </li>
         </ol>
 
@@ -1167,32 +1168,33 @@
     <section class="privacy" id="privacy" aria-label="Privacy">
       <div class="container">
         <p>
-          Everything is <strong>local</strong>. opencode databases are opened <strong>read-only</strong>. Chronotile writes only to its own app directory. No telemetry, no accounts, no analytics.<span class="fn" aria-hidden="true">*</span>
+          Everything is <strong>local</strong>. Chronotile only <strong>reads</strong> from your OpenCode services and stores aggregates, never conversation content. No telemetry, no accounts, no analytics.<span class="fn" aria-hidden="true">*</span>
         </p>
 
         <ul class="privacy-fine">
           <li>
             <span class="marker" aria-hidden="true">*</span>
             <span>
-              <strong>“no analytics”</strong> — Chronotile makes exactly two network requests, and
-              neither one is your data. The first asks GitHub whether a newer release exists: a
-              single file, <code>releases/latest/download/latest.json</code>. The second downloads
-              a public price list from <a href="https://models.dev">models.dev</a> — the same
-              <code>api.json</code> anyone can open in a browser — so subscription usage, which
-              opencode records as <code>$0</code>, can still be costed. Both send nothing but the
-              request itself: no usage data, no identifiers, no analytics, and there is no server
-              to send them to. The update check runs once at launch, silent unless an update is
-              waiting; the price refresh runs in the background at most once a day. Switch both off
-              under <strong>Settings → Preferences</strong> and the app makes no network calls at
-              all — a price snapshot ships inside the binary, so cost still works offline.
+              <strong>“no analytics”</strong> — the only network traffic is to the OpenCode
+              services on your machine (or the ones you configured), plus one update check against
+              GitHub releases: a single file, <code>releases/latest/download/latest.json</code>.
+              That request sends nothing but itself: no usage data, no identifiers, no analytics,
+              and there is no server to send them to. It runs once at launch, silent unless an
+              update is waiting. Switch it off under <strong>Settings → Preferences</strong> and
+              the only traffic left is to your OpenCode services. The cache,
+              <code>cache-v2.db</code>, holds ids, names, file paths, error types, and numbers.
+              No message text, titles, or transcripts are ever written to disk. A password for a
+              manually added remote service is stored in the app config directory, readable only
+              by you (<code>0600</code>).
             </span>
           </li>
           <li>
             <span class="marker" aria-hidden="true">*</span>
             <span>
               <strong>“100% local”</strong> — refers to your analytics. Every session, token, and
-              dollar is read, rolled up, and queried on your own machine. Nothing is uploaded,
-              and there is no server to upload it to.
+              dollar is fetched from OpenCode, rolled up, and queried on your own machine (or the
+              remote service you chose to add). Nothing is uploaded, and there is no server to
+              upload it to.
             </span>
           </li>
         </ul>

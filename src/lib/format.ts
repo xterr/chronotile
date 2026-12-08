@@ -1,5 +1,4 @@
-import type { SourceKind } from "@/lib/api"
-import type { CostMode } from "@/state/settings-context"
+import type { TokenTotals } from "@/lib/api"
 
 export function formatCost(value: number): string {
   if (value >= 1000) return `$${(value / 1000).toFixed(2)}k`
@@ -11,25 +10,15 @@ export function formatCost(value: number): string {
   return `$${value.toFixed(Math.max(2, significant.length))}`
 }
 
-/**
- * Resolves the cost a page should display. Reported cost is $0 on subscription
- * traffic, so `estimated` falls back to reported only when the model is
- * unpriced — otherwise an unpriced model would read as free.
- */
-export function resolveCost(
-  row: { cost: number; costEstimated: number },
-  mode: CostMode
-): number {
-  if (mode === "reported") return row.cost
-  return row.costEstimated > 0 ? row.costEstimated : row.cost
-}
-
-export function formatCostMode(
-  row: { cost: number; costEstimated: number },
-  mode: CostMode
-): string {
-  if (mode !== "both") return formatCost(resolveCost(row, mode))
-  return `${formatCost(row.costEstimated)} / ${formatCost(row.cost)}`
+/** Every token the provider counted: reasoning is billed separately from output. */
+export function sumTokens(tokens: TokenTotals): number {
+  return (
+    tokens.input +
+    tokens.output +
+    tokens.reasoning +
+    tokens.cacheRead +
+    tokens.cacheWrite
+  )
 }
 
 export function formatTokens(value: number): string {
@@ -67,21 +56,6 @@ export function formatRelativeTime(ts: number): string {
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`
   return `${Math.floor(diff / 86_400_000)}d ago`
-}
-
-export function formatBytes(bytes: number): string {
-  if (bytes >= 1_073_741_824) return `${(bytes / 1_073_741_824).toFixed(1)} GB`
-  if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(1)} MB`
-  return `${(bytes / 1024).toFixed(0)} KB`
-}
-
-export function modelLabel(key: string): string {
-  const idx = key.indexOf("/")
-  return idx >= 0 ? key.slice(idx + 1) : key
-}
-
-export function sourceKindLabel(kind: SourceKind): string {
-  return kind === "opencode" ? "opencode" : "Claude Code"
 }
 
 export const CHART_COLORS = [

@@ -1,35 +1,38 @@
 import { createContext, useContext } from "react"
 
-import type { CacheStatus, Profile, ProjectOption, RangeArgs } from "@/lib/api"
+import type {
+  AddServiceArgs,
+  ProjectOption,
+  RangeArgs,
+  Service,
+} from "@/lib/api"
 
 export type RangePreset = "7d" | "30d" | "90d" | "mtd" | "all" | "custom"
 
 export interface DashboardState {
-  profiles: Profile[]
-  /** Sources every query reads; all of them unless the user narrowed it. */
-  activePaths: string[]
-  /** True when every source is selected. */
-  allSources: boolean
+  services: Service[]
+  /** Service keys every query reads; all of them unless the user narrowed it. */
+  activeServices: string[]
+  /** True when every service is selected. */
+  allServices: boolean
   range: RangePreset
   rangeArgs: RangeArgs
+  /** Local midnight of today; refreshed on focus and when the date changes. */
   anchor: number
-  loadingProfiles: boolean
-  cacheStatus: CacheStatus | null
+  loadingServices: boolean
   projectOptions: ProjectOption[]
   selectedProject: string | null
   customFrom: string | null
   customTo: string | null
   setRange: (range: RangePreset) => void
   setCustomRange: (from: string | null, to: string | null) => void
-  selectPath: (path: string) => void
-  toggleSource: (path: string) => void
-  selectAllSources: () => void
+  toggleService: (key: string) => void
+  selectAllServices: () => void
   selectProject: (project: string | null) => void
-  addDatabase: (path: string) => Promise<void>
-  removeDatabase: (path: string) => Promise<void>
-  refreshProfiles: () => Promise<void>
+  addService: (args: AddServiceArgs) => Promise<void>
+  removeService: (key: string) => Promise<void>
   refreshData: () => Promise<void>
-  rebuildData: (path: string) => Promise<void>
+  rebuildService: (key: string) => Promise<void>
 }
 
 export const DashboardContext = createContext<DashboardState | null>(null)

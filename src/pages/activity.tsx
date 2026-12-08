@@ -21,13 +21,13 @@ import { api } from "@/lib/api"
 import { useDashboard } from "@/state/dashboard-context"
 
 const activityConfig = {
-  messages: { label: "Messages", color: "var(--chart-1)" },
+  steps: { label: "Steps", color: "var(--chart-1)" },
   sessions: { label: "Sessions", color: "var(--chart-2)" },
 } satisfies ChartConfig
 
 export function ActivityPage() {
-  const { rangeArgs, activePaths } = useDashboard()
-  const enabled = activePaths.length > 0
+  const { rangeArgs, activeServices } = useDashboard()
+  const enabled = activeServices.length > 0
   const daily = useQuery({
     queryKey: ["dailySeries", rangeArgs],
     queryFn: () => api.dailySeries(rangeArgs),
@@ -43,7 +43,7 @@ export function ActivityPage() {
     () =>
       (daily.data ?? []).map((d) => ({
         date: d.date,
-        messages: d.messages,
+        steps: d.steps,
         sessions: d.sessions,
       })),
     [daily.data]
@@ -53,9 +53,9 @@ export function ActivityPage() {
     <div className="flex flex-col gap-4">
       <Card>
         <CardHeader>
-          <CardTitle>Messages & sessions per day</CardTitle>
+          <CardTitle>Steps & sessions per day</CardTitle>
           <CardDescription>
-            Assistant responses and distinct sessions
+            Assistant steps and distinct sessions
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -69,15 +69,32 @@ export function ActivityPage() {
                 tickMargin={8}
                 tickFormatter={(value: string) => value.slice(5)}
               />
-              <YAxis tickLine={false} axisLine={false} width={40} />
+              {/* Sessions run two orders of magnitude below steps, so they get
+                  their own scale instead of flattening against the steps axis. */}
+              <YAxis
+                yAxisId="steps"
+                tickLine={false}
+                axisLine={false}
+                width={40}
+              />
+              <YAxis
+                yAxisId="sessions"
+                orientation="right"
+                tickLine={false}
+                axisLine={false}
+                width={32}
+                allowDecimals={false}
+              />
               <ChartTooltip content={<ChartTooltipContent />} />
               <Bar
-                dataKey="messages"
-                fill="var(--color-messages)"
+                yAxisId="steps"
+                dataKey="steps"
+                fill="var(--color-steps)"
                 radius={2}
                 {...chartSeriesAnimation}
               />
               <Bar
+                yAxisId="sessions"
                 dataKey="sessions"
                 fill="var(--color-sessions)"
                 radius={2}
@@ -91,9 +108,7 @@ export function ActivityPage() {
       <Card>
         <CardHeader>
           <CardTitle>Working hours</CardTitle>
-          <CardDescription>
-            Assistant messages by weekday and hour
-          </CardDescription>
+          <CardDescription>Assistant steps by weekday and hour</CardDescription>
         </CardHeader>
         <CardContent>
           <PunchCard cells={hourly.data ?? []} />

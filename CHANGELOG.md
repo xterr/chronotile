@@ -2,7 +2,22 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [2.0.0] - 2026-12-08
+
+### Features
+
+- [**breaking**] Read usage from the opencode v2 api instead of its database
+
+### Bug Fixes
+
+- Keep activity, token and session views readable
+- Count repeats and timings where they happened, and find every service
+- Show a real cache-hit rate and a readable succeeded badge
+
+### Documentation
+
+- Describe chronotile 2 on the opencode v2 api
+- Refresh the readme, site and screenshots for 2.0
 
 ### Miscellaneous
 
