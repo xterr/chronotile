@@ -24,7 +24,8 @@ const OUTCOMES: Record<
   succeeded: {
     label: "Succeeded",
     icon: CircleCheck,
-    tone: "bg-primary/10 text-primary",
+    // The dark-theme primary is too dim to read as text on a dark surface.
+    tone: "bg-primary/10 text-primary dark:bg-chart-1/15 dark:text-chart-1",
   },
   failed: {
     label: "Failed",

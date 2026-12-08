@@ -138,9 +138,14 @@ export function OverviewPage() {
       rate: (nowRate - beforeRate) * nowTokens,
     }
   }, [data, previous.data])
+  /* OpenCode v2 counts only uncached prompt tokens as input; tokens written to
+     the cache were sent fresh too, so they belong in the denominator. */
   const cacheHit = data
     ? data.tokens.cacheRead /
-      Math.max(1, data.tokens.input + data.tokens.cacheRead)
+      Math.max(
+        1,
+        data.tokens.input + data.tokens.cacheRead + data.tokens.cacheWrite
+      )
     : 0
 
   const dailyRows = useMemo(
