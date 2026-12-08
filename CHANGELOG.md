@@ -12,10 +12,12 @@ All notable changes to this project are documented here.
 
 - Keep activity, token and session views readable
 - Count repeats and timings where they happened, and find every service
+- Show a real cache-hit rate and a readable succeeded badge
 
 ### Documentation
 
 - Describe chronotile 2 on the opencode v2 api
+- Refresh the readme, site and screenshots for 2.0
 
 ### Miscellaneous
 
@@ -30,6 +32,7 @@ All notable changes to this project are documented here.
 ### Miscellaneous
 
 - Release 1.0.1
+- Release 1.1.0
 
 ## [1.0.1] - 2026-08-26
 
