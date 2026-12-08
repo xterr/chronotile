@@ -4,6 +4,8 @@ import { AppSidebar, type Page } from "@/components/app-sidebar"
 import { ProjectPicker } from "@/components/project-picker"
 import { RangePicker } from "@/components/range-picker"
 import { ServiceMenu } from "@/components/service-menu"
+import { SessionSheet } from "@/components/session-sheet"
+import { ToolbarCapsule, ToolbarDivider } from "@/components/toolbar-capsule"
 import { UpdatePrompt } from "@/components/update-prompt"
 import {
   SidebarInset,
@@ -11,6 +13,9 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { useTauriEvent } from "@/hooks/use-tauri-event"
+import { OPEN_SESSION_EVENT, type SessionRow } from "@/lib/api"
+import { DRAG_REGION, GLASS } from "@/lib/platform"
 import { ActivityPage } from "@/pages/activity"
 import { AgentsPage } from "@/pages/agents"
 import { ModelsPage } from "@/pages/models"
@@ -41,6 +46,13 @@ const PAGES: Record<Page, { title: string; component: () => React.ReactNode }> =
     settings: { title: "Settings", component: SettingsPage },
   }
 
+/* The overlay traffic lights sit in the sidebar's top-left padding; the icon
+   rail widens so they still clear the content panel when collapsed. */
+const SIDEBAR_STYLE =
+  GLASS === "mac"
+    ? ({ "--sidebar-width-icon": "4.5rem" } as React.CSSProperties)
+    : undefined
+
 function Shell() {
   const [page, setPage] = useState<Page>("overview")
   const [scrolled, setScrolled] = useState(false)
@@ -55,22 +67,24 @@ function Shell() {
   const Current = PAGES[page].component
 
   return (
-    <SidebarProvider>
+    <SidebarProvider style={SIDEBAR_STYLE}>
       <AppSidebar page={page} onNavigate={setPage} />
-      <SidebarInset className="h-svh overflow-hidden">
+      <SidebarInset className="h-svh overflow-hidden glass:h-[calc(100svh-1rem)] glass:glass-panel">
         <header
           data-slot="app-header"
           data-scrolled={scrolled || undefined}
-          className="absolute inset-x-0 top-0 z-20 flex h-14 items-center gap-2 border-b border-transparent bg-background px-4 transition-[background-color,border-color,box-shadow] duration-200 ease-out data-scrolled:border-border supports-backdrop-filter:bg-background/72 supports-backdrop-filter:backdrop-blur-xl supports-backdrop-filter:backdrop-saturate-150 supports-backdrop-filter:data-scrolled:bg-background/80"
+          data-tauri-drag-region={DRAG_REGION}
+          className="absolute inset-x-0 top-0 z-20 flex h-14 items-center gap-2 border-b border-transparent bg-background px-4 transition-[background-color,border-color,box-shadow] duration-200 ease-out data-scrolled:border-border supports-backdrop-filter:bg-background/72 supports-backdrop-filter:backdrop-blur-xl supports-backdrop-filter:backdrop-saturate-150 supports-backdrop-filter:data-scrolled:bg-background/80 glass:scroll-edge glass:border-b-0 glass:bg-transparent glass:backdrop-filter-none"
         >
           <SidebarTrigger />
-          <h1 className="ml-1 text-sm font-semibold tracking-title">
-            {PAGES[page].title}
-          </h1>
+          <h1 className="ml-1 text-base font-semibold">{PAGES[page].title}</h1>
           <div className="ml-auto flex items-center gap-2">
             <ProjectPicker />
             <RangePicker />
-            <ServiceMenu />
+            <ToolbarDivider />
+            <ToolbarCapsule className="gap-1">
+              <ServiceMenu />
+            </ToolbarCapsule>
           </div>
         </header>
         <main
@@ -100,6 +114,13 @@ function EmptyState({ message }: { message: string }) {
   )
 }
 
+/** Opens the transcript of a session clicked in the tray popover. */
+function TraySession() {
+  const [session, setSession] = useState<SessionRow | null>(null)
+  useTauriEvent<SessionRow>(OPEN_SESSION_EVENT, setSession)
+  return <SessionSheet session={session} onClose={() => setSession(null)} />
+}
+
 export function App() {
   return (
     <SettingsProvider>
@@ -107,6 +128,7 @@ export function App() {
         <TooltipProvider delay={100} closeDelay={0}>
           <Shell />
           <UpdatePrompt />
+          <TraySession />
         </TooltipProvider>
       </DashboardProvider>
     </SettingsProvider>

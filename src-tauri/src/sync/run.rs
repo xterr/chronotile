@@ -121,7 +121,7 @@ async fn list_dirty(
             listing.alive.insert(session.id.clone());
             if synced
                 .get(&session.id)
-                .map_or(true, |done| session.time.updated > *done)
+                .is_none_or(|done| session.time.updated > *done)
             {
                 page_dirty = true;
                 listing.dirty.push(session);

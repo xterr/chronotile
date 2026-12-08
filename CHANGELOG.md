@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here.
 
+## [2.1.0] - 2026-12-08
+
+### Features
+
+- Add a menu-bar tray with a glance at today and live activity
+- Give the main window a native macOS look
+
+### Miscellaneous
+
+- Release 2.0.0
+
 ## [2.0.0] - 2026-12-08
 
 ### Features

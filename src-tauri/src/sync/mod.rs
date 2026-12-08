@@ -1,6 +1,7 @@
 //! Sync scheduler: one worker per service (live events + dirty queue), the
 //! 5-minute fallback sync and the 10-minute reconcile.
 
+pub mod activity;
 pub mod dirty;
 pub mod facts;
 pub mod fold;
@@ -27,6 +28,7 @@ use crate::api::client::Http;
 use crate::cache::{self, Cache};
 use crate::error::{blocking, AppError, AppResult};
 use crate::service::{Registry, ServiceDef};
+use activity::Activity;
 
 const FALLBACK_INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// Every second fallback tick also reconciles deletions (every 10 minutes).
@@ -38,6 +40,8 @@ pub trait Signals: Send + Sync + 'static {
     fn data_changed(&self);
     /// A service was added or removed, or its status/progress changed.
     fn services_changed(&self);
+    /// Live activity was recorded (debounced by the implementation).
+    fn live_changed(&self);
 }
 
 /// Background machinery of one service.
@@ -67,6 +71,7 @@ pub struct Engine {
     http: Http,
     signals: Arc<dyn Signals>,
     workers: Mutex<HashMap<String, Arc<Worker>>>,
+    activity: Arc<Activity>,
 }
 
 impl Engine {
@@ -82,11 +87,17 @@ impl Engine {
             http,
             signals,
             workers: Mutex::new(HashMap::new()),
+            activity: Arc::new(Activity::default()),
         })
     }
 
     pub fn cache(&self) -> Arc<Cache> {
         self.cache.clone()
+    }
+
+    /// Generated tokens per minute across every service (never persisted).
+    pub fn activity(&self) -> Arc<Activity> {
+        self.activity.clone()
     }
 
     fn workers(&self) -> Vec<Arc<Worker>> {
@@ -112,7 +123,7 @@ impl Engine {
                 }
                 tokio::time::sleep(FALLBACK_INTERVAL).await;
                 ticks += 1;
-                let reconcile = ticks % RECONCILE_EVERY_TICKS == 0;
+                let reconcile = ticks.is_multiple_of(RECONCILE_EVERY_TICKS);
                 for worker in engine.workers() {
                     engine.spawn_sync(&worker.def.key, reconcile);
                 }

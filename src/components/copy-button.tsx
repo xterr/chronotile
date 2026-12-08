@@ -29,7 +29,7 @@ export function CopyButton({ text }: { text: string }) {
       onClick={() => void copy()}
     >
       {copied ? (
-        <Check className="size-3 text-primary" />
+        <Check className="size-3 text-success" />
       ) : (
         <Copy className="size-3" />
       )}

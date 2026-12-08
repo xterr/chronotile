@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils"
 type Outcomes = ReliabilityReport["outcomes"]
 
 const OUTCOMES: { key: keyof Outcomes; label: string; tone: string }[] = [
-  { key: "succeeded", label: "Succeeded", tone: "bg-primary" },
+  { key: "succeeded", label: "Succeeded", tone: "bg-success" },
   { key: "failed", label: "Failed", tone: "bg-destructive" },
   { key: "interrupted", label: "Interrupted", tone: "bg-warning" },
 ]
@@ -25,8 +25,8 @@ export function OutcomesCard({ outcomes }: { outcomes: Outcomes }) {
       <CardHeader>
         <CardTitle>Turn outcomes</CardTitle>
         <CardDescription>
-          How each turn ended: finished, failed with an error, or stopped
-          before it finished
+          How each turn ended: finished, failed with an error, or stopped before
+          it finished
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">

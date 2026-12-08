@@ -29,8 +29,13 @@ function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
 export const SERVICES_CHANGED_EVENT = "chronotile://services-changed"
 /** Emitted (debounced) by the backend after a sync wrote to the cache. */
 export const DATA_CHANGED_EVENT = "chronotile://data-changed"
+/** Emitted (debounced) by the backend when live token activity was recorded. */
+export const LIVE_CHANGED_EVENT = "chronotile://live-changed"
+/** Sent by the tray popover to the main window; the payload is a `SessionRow`. */
+export const OPEN_SESSION_EVENT = "chronotile://open-session"
 
-export type ServiceStatus = "online" | "offline" | "unauthorized" | "incompatible"
+export type ServiceStatus =
+  "online" | "offline" | "unauthorized" | "incompatible"
 
 export interface Service {
   key: string
@@ -247,13 +252,7 @@ export interface SessionPage {
 }
 
 export type PartKind =
-  | "text"
-  | "reasoning"
-  | "tool"
-  | "shell"
-  | "skill"
-  | "compaction"
-  | "notice"
+  "text" | "reasoning" | "tool" | "shell" | "skill" | "compaction" | "notice"
 
 export interface PartView {
   kind: PartKind
@@ -286,6 +285,30 @@ export interface SessionMessagesArgs {
 export interface MessagePage {
   messages: MessageView[]
   cursor: string | null
+}
+
+/** What the tray popover shows; see `get_tray_snapshot`. */
+export interface TraySnapshot {
+  today: {
+    /** Cost since local midnight. */
+    cost: number
+    tokens: number
+    /** Cost from midnight yesterday up to this time yesterday. */
+    costSameTimeYesterday: number
+    /** 24 entries: cost per local hour of today; future hours are 0. */
+    hourly: number[]
+  }
+  now: {
+    /** Newest activity first, at most 3. */
+    running: SessionRow[]
+    /** Every running session across the selected online services. */
+    runningCount: number
+    /** 15 entries, oldest first; the last is the current minute. */
+    generatedPerMinute: number[]
+  }
+  /** Today, "provider/model", cost desc: the top 4 plus "other" if more. */
+  models: { key: string; cost: number }[]
+  services: { key: string; name: string; status: ServiceStatus }[]
 }
 
 export const api = {
@@ -332,4 +355,8 @@ export const api = {
     invoke<SessionPage>("list_sessions", { ...args }),
   sessionMessages: (args: SessionMessagesArgs) =>
     invoke<MessagePage>("get_session_messages", { ...args }),
+
+  traySnapshot: (services: string[]) =>
+    invoke<TraySnapshot>("get_tray_snapshot", { services }),
+  showMainWindow: () => invoke<void>("show_main_window"),
 }

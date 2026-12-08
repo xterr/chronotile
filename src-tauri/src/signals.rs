@@ -10,29 +10,42 @@ use crate::sync::Signals;
 
 pub const DATA_CHANGED: &str = "chronotile://data-changed";
 pub const SERVICES_CHANGED: &str = "chronotile://services-changed";
+pub const LIVE_CHANGED: &str = "chronotile://live-changed";
 const DATA_DEBOUNCE: Duration = Duration::from_secs(1);
+const LIVE_DEBOUNCE: Duration = Duration::from_secs(2);
 
 pub struct TauriSignals<R: Runtime> {
     app: AppHandle<R>,
     data: mpsc::UnboundedSender<()>,
+    live: mpsc::UnboundedSender<()>,
+}
+
+/// Emits `event` at most once per `delay`, after the first change of a burst.
+fn debounced<R: Runtime>(
+    app: AppHandle<R>,
+    event: &'static str,
+    delay: Duration,
+) -> mpsc::UnboundedSender<()> {
+    let (sender, mut changes) = mpsc::unbounded_channel::<()>();
+    tauri::async_runtime::spawn(async move {
+        while changes.recv().await.is_some() {
+            tokio::time::sleep(delay).await;
+            while changes.try_recv().is_ok() {}
+            if let Err(err) = app.emit(event, ()) {
+                log::warn!("could not emit {event}: {err}");
+            }
+        }
+    });
+    sender
 }
 
 impl<R: Runtime> TauriSignals<R> {
-    /// `data-changed` is emitted at most once per second, after the first
-    /// change of a burst.
+    /// `data-changed` is emitted at most once per second and `live-changed`
+    /// at most once every two seconds.
     pub fn new(app: AppHandle<R>) -> Arc<Self> {
-        let (data, mut changes) = mpsc::unbounded_channel::<()>();
-        let handle = app.clone();
-        tauri::async_runtime::spawn(async move {
-            while changes.recv().await.is_some() {
-                tokio::time::sleep(DATA_DEBOUNCE).await;
-                while changes.try_recv().is_ok() {}
-                if let Err(err) = handle.emit(DATA_CHANGED, ()) {
-                    log::warn!("could not emit {DATA_CHANGED}: {err}");
-                }
-            }
-        });
-        Arc::new(Self { app, data })
+        let data = debounced(app.clone(), DATA_CHANGED, DATA_DEBOUNCE);
+        let live = debounced(app.clone(), LIVE_CHANGED, LIVE_DEBOUNCE);
+        Arc::new(Self { app, data, live })
     }
 }
 
@@ -46,5 +59,9 @@ impl<R: Runtime> Signals for TauriSignals<R> {
         if let Err(err) = self.app.emit(SERVICES_CHANGED, ()) {
             log::warn!("could not emit {SERVICES_CHANGED}: {err}");
         }
+    }
+
+    fn live_changed(&self) {
+        let _ = self.live.send(());
     }
 }

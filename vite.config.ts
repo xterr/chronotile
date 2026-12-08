@@ -18,4 +18,13 @@ export default defineConfig({
     strictPort: true,
   },
   envPrefix: ["VITE_", "TAURI_"],
+  // The tray popover is its own page so it never loads the dashboard bundle.
+  build: {
+    rolldownOptions: {
+      input: {
+        main: path.resolve(__dirname, "index.html"),
+        tray: path.resolve(__dirname, "tray.html"),
+      },
+    },
+  },
 })

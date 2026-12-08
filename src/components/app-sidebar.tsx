@@ -13,6 +13,7 @@ import {
 } from "lucide-react"
 
 import { Logo } from "@/components/logo"
+import { DRAG_REGION, GLASS } from "@/lib/platform"
 
 import {
   Sidebar,
@@ -53,6 +54,9 @@ const NAV: { page: Page; label: string; icon: typeof LayoutDashboard }[] = [
   { page: "reliability", label: "Reliability", icon: ShieldAlert },
 ]
 
+/* Collapsed, the icons sit in the middle of the rail (wider on macOS). */
+const RAIL_CENTERED = "group-data-[collapsible=icon]:mx-auto"
+
 interface AppSidebarProps {
   page: Page
   onNavigate: (page: Page) => void
@@ -60,8 +64,11 @@ interface AppSidebarProps {
 
 export function AppSidebar({ page, onNavigate }: AppSidebarProps) {
   return (
-    <Sidebar collapsible="icon">
-      <SidebarHeader>
+    <Sidebar collapsible="icon" variant={GLASS ? "inset" : "sidebar"}>
+      <SidebarHeader
+        data-tauri-drag-region={DRAG_REGION}
+        className="glass-mac:pt-12"
+      >
         <div className="flex items-center gap-2 overflow-hidden px-2 py-1.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
           <Logo className="size-5 shrink-0" />
           <span className="text-sm font-semibold whitespace-nowrap group-data-[collapsible=icon]:hidden">
@@ -79,6 +86,7 @@ export function AppSidebar({ page, onNavigate }: AppSidebarProps) {
                   <SidebarMenuButton
                     isActive={page === item.page}
                     tooltip={item.label}
+                    className={RAIL_CENTERED}
                     onClick={() => onNavigate(item.page)}
                   >
                     <item.icon />
@@ -96,6 +104,7 @@ export function AppSidebar({ page, onNavigate }: AppSidebarProps) {
             <SidebarMenuButton
               isActive={page === "settings"}
               tooltip="Settings"
+              className={RAIL_CENTERED}
               onClick={() => onNavigate("settings")}
             >
               <Settings />

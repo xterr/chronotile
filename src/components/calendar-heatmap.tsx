@@ -15,7 +15,7 @@ import {
 import type { DailyPoint } from "@/lib/api"
 import type { HeatmapMetric } from "@/state/settings-context"
 
-const RAMP = ["bg-primary/25", "bg-primary/45", "bg-primary/70", "bg-primary"]
+const RAMP = ["bg-brand/25", "bg-brand/45", "bg-brand/70", "bg-brand"]
 
 function metricValue(
   point: DailyPoint | undefined,

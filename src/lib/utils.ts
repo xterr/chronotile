@@ -6,7 +6,10 @@ import { extendTailwindMerge } from "tailwind-merge"
 const twMerge = extendTailwindMerge({
   extend: {
     classGroups: {
-      tracking: [{ tracking: ["display", "figure", "title", "micro"] }],
+      "font-size": [{ text: ["2xs", "control"] }],
+      tracking: [
+        { tracking: ["display", "figure", "title", "micro", "control"] },
+      ],
       ease: [{ ease: ["drawer"] }],
     },
   },

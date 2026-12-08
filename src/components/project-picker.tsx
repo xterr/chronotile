@@ -52,7 +52,7 @@ export function ProjectPicker() {
           <Button
             variant="outline"
             size="sm"
-            className="w-44 justify-between font-normal"
+            className="w-42 justify-between pr-2 [&>svg:last-child]:size-3.5"
           />
         }
       >

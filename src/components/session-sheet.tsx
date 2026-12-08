@@ -28,7 +28,10 @@ import { cn } from "@/lib/utils"
 const PAGE_SIZE = 50
 
 /** Header icon and label per message kind; unknown kinds fall back to a notice. */
-function messageHeader(message: MessageView): { icon: typeof Bot; label: string } {
+function messageHeader(message: MessageView): {
+  icon: typeof Bot
+  label: string
+} {
   switch (message.kind) {
     case "user":
       return { icon: User, label: "You" }
@@ -49,7 +52,8 @@ function Message({ message }: { message: MessageView }) {
   // Status lines (turn ended, agent or model switched, …) are not speech; they
   // read as a divider between turns rather than as a message card.
   const noticeOnly =
-    message.parts.length > 0 && message.parts.every((part) => part.kind === "notice")
+    message.parts.length > 0 &&
+    message.parts.every((part) => part.kind === "notice")
   if (noticeOnly) {
     return (
       <div className="flex flex-col gap-1 py-0.5">
@@ -68,7 +72,7 @@ function Message({ message }: { message: MessageView }) {
         <Icon className={cn("size-3.5", isUser && "text-primary")} />
         <span className="font-medium text-foreground">{label}</span>
         {message.agent && !isUser && (
-          <Badge variant="secondary" className="h-4 px-1 text-[10px]">
+          <Badge variant="secondary" className="h-4 px-1 text-2xs">
             {message.agent}
           </Badge>
         )}
@@ -91,10 +95,14 @@ function Message({ message }: { message: MessageView }) {
           {message.error}
         </div>
       )}
+      {/* A white well on the sheet's window grey; your own turns carry a
+          faint accent tint. */}
       <div
         className={cn(
-          "flex flex-col gap-1.5 rounded-lg border p-3",
-          isUser && "border-primary/30 bg-primary/5"
+          "flex flex-col gap-1.5 rounded-lg p-3",
+          isUser
+            ? "bg-[color-mix(in_srgb,var(--primary)_7%,var(--card))] ring-[0.5px] ring-primary/32"
+            : "bg-card shadow-(--card-shadow)"
         )}
       >
         {message.parts.length === 0 ? (
@@ -142,7 +150,7 @@ export function SessionSheet({ session, onClose }: SessionSheetProps) {
         side="right"
         className="flex flex-col gap-0 data-[side=right]:sm:max-w-5xl"
       >
-        <SheetHeader className="border-b">
+        <SheetHeader className="border-b-[0.5px]">
           <SheetTitle className="pr-8 leading-snug">
             {session?.title || session?.id}
           </SheetTitle>
@@ -155,7 +163,7 @@ export function SessionSheet({ session, onClose }: SessionSheetProps) {
             )}
           </SheetDescription>
         </SheetHeader>
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+        <div className="flex min-h-0 flex-1 cursor-auto flex-col gap-4 overflow-y-auto p-4 select-text">
           {detail.isLoading && (
             <div className="flex flex-col gap-3">
               <Skeleton className="h-16 w-full" />

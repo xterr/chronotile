@@ -53,6 +53,12 @@ import {
 import { useDashboard } from "@/state/dashboard-context"
 
 const TOP_SERIES = 5
+const OTHER = "other"
+
+/** "Other" is not a series of its own: it takes the neutral last colour. */
+function seriesColor(key: string, index: number): string {
+  return key === OTHER ? "var(--chart-8)" : chartColor(index)
+}
 
 interface GroupBreakdownProps {
   groupBy: "model" | "agent"
@@ -163,14 +169,14 @@ export function GroupBreakdown({ groupBy, title }: GroupBreakdownProps) {
     const byDate = new Map<string, Record<string, number | string>>()
     for (const p of points) {
       const row = byDate.get(p.date) ?? { date: p.date }
-      const key = keySet.has(p.key) ? p.key : "other"
+      const key = keySet.has(p.key) ? p.key : OTHER
       row[key] = (Number(row[key]) || 0) + p.cost
       byDate.set(p.date, row)
     }
-    const keys = [...top, "other"]
+    const keys = [...top, OTHER]
     const config: ChartConfig = {}
     keys.forEach((key, i) => {
-      config[key] = { label: key, color: chartColor(i) }
+      config[key] = { label: key, color: seriesColor(key, i) }
     })
     const areaData = [...byDate.values()]
     for (const row of areaData) {
@@ -344,9 +350,9 @@ export function GroupBreakdown({ groupBy, title }: GroupBreakdownProps) {
                     dataKey={key}
                     stackId="cost"
                     type="monotone"
-                    fill={chartColor(index)}
+                    fill={seriesColor(key, index)}
                     fillOpacity={0.65}
-                    stroke={chartColor(index)}
+                    stroke={seriesColor(key, index)}
                     {...chartSeriesAnimation}
                   />
                 ))}

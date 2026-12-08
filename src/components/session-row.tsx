@@ -24,8 +24,7 @@ const OUTCOMES: Record<
   succeeded: {
     label: "Succeeded",
     icon: CircleCheck,
-    // The dark-theme primary is too dim to read as text on a dark surface.
-    tone: "bg-primary/10 text-primary dark:bg-chart-1/15 dark:text-chart-1",
+    tone: "bg-success/10 text-success",
   },
   failed: {
     label: "Failed",
@@ -35,7 +34,7 @@ const OUTCOMES: Record<
   interrupted: {
     label: "Interrupted",
     icon: CirclePause,
-    tone: "bg-warning/15 text-warning",
+    tone: "bg-warning/12 text-warning",
   },
 }
 
@@ -83,7 +82,9 @@ export function SessionTableRow({
     <TableRow
       ref={rowRef}
       tabIndex={focused ? 0 : -1}
-      className="cursor-pointer outline-none focus-visible:bg-accent"
+      // A list row, not a link: no pointer, no text selection. Keyboard
+      // focus is the emphasised selection, hover only a faint wash.
+      className="cursor-default outline-none select-none hover:bg-muted focus-visible:selection-emphasized"
       onFocus={onFocus}
       onKeyDown={onKeyDown}
       onClick={onOpen}

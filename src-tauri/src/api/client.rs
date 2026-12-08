@@ -1,11 +1,12 @@
 //! HTTP client for one OpenCode V2 service: Basic auth, 0.0.0.0 rewrite,
 //! timeouts and lenient page decoding.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use reqwest::{Client, RequestBuilder, Response, StatusCode, Url};
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::Value;
 
 pub use super::error::ApiError;
@@ -224,6 +225,14 @@ impl ApiClient {
             Err(ApiError::NotFound) => Ok(None),
             Err(err) => Err(err),
         }
+    }
+
+    /// Ids of the sessions running now in this service process
+    /// (`{data: {[sessionID]: {type: "running"}}}`).
+    pub async fn active_sessions(&self) -> Result<Vec<String>, ApiError> {
+        let body: Envelope<BTreeMap<String, IgnoredAny>> =
+            self.get(self.url(&["api", "session", "active"])).await?;
+        Ok(body.data.into_keys().collect())
     }
 
     /// One page of a session's messages in ascending order.

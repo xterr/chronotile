@@ -19,6 +19,8 @@ pub enum AppError {
     Invalid(String),
     #[error("background task failed: {0}")]
     Task(String),
+    #[error("window error: {0}")]
+    Window(#[from] tauri::Error),
 }
 
 impl serde::Serialize for AppError {
@@ -38,6 +40,7 @@ impl AppError {
             Self::UnknownService(_) => "unknown service",
             Self::Invalid(_) => "invalid input",
             Self::Task(_) => "background task",
+            Self::Window(_) => "window",
         }
     }
 }

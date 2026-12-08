@@ -34,7 +34,8 @@ import { useDashboard } from "@/state/dashboard-context"
 function SyncCell({ service }: { service: Service }) {
   if (service.syncing) {
     const progress = service.progress
-    const fraction = progress && progress.total > 0 ? progress.done / progress.total : null
+    const fraction =
+      progress && progress.total > 0 ? progress.done / progress.total : null
     return (
       <div className="flex items-center justify-end gap-2">
         <div className="h-1.5 w-12 overflow-hidden rounded-full bg-muted">
@@ -44,16 +45,24 @@ function SyncCell({ service }: { service: Service }) {
                 ? "h-full w-1/3 animate-pulse rounded-full bg-primary"
                 : "h-full rounded-full bg-primary transition-[width] duration-250 ease-out"
             }
-            style={fraction === null ? undefined : { width: `${Math.round(fraction * 100)}%` }}
+            style={
+              fraction === null
+                ? undefined
+                : { width: `${Math.round(fraction * 100)}%` }
+            }
           />
         </div>
         <span className="text-xs text-muted-foreground tabular-nums">
-          {progress ? `${formatCount(progress.done)}/${formatCount(progress.total)}` : "Syncing…"}
+          {progress
+            ? `${formatCount(progress.done)}/${formatCount(progress.total)}`
+            : "Syncing…"}
         </span>
       </div>
     )
   }
-  return <>{service.lastSynced ? formatRelativeTime(service.lastSynced) : "—"}</>
+  return (
+    <>{service.lastSynced ? formatRelativeTime(service.lastSynced) : "—"}</>
+  )
 }
 
 export function ServicesCard() {
@@ -75,7 +84,8 @@ export function ServicesCard() {
       multiple: false,
       filters: [{ name: "OpenCode registration file", extensions: ["json"] }],
     })
-    if (typeof picked === "string") await run(() => addService({ path: picked }))
+    if (typeof picked === "string")
+      await run(() => addService({ path: picked }))
   }
 
   return (
@@ -83,9 +93,9 @@ export function ServicesCard() {
       <CardHeader>
         <CardTitle>OpenCode services</CardTitle>
         <CardDescription>
-          The default service and every ocp profile are detected
-          automatically. Add a registration file or a remote service to
-          include another one. Offline services keep their synced history.
+          The default service and every ocp profile are detected automatically.
+          Add a registration file or a remote service to include another one.
+          Offline services keep their synced history.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -148,21 +158,29 @@ export function ServicesCard() {
                             variant="ghost"
                             size="icon-sm"
                             aria-label={`Rebuild ${service.name}`}
-                            disabled={service.status !== "online" || service.syncing}
-                            onClick={() => void run(() => rebuildService(service.key))}
+                            disabled={
+                              service.status !== "online" || service.syncing
+                            }
+                            onClick={() =>
+                              void run(() => rebuildService(service.key))
+                            }
                           >
                             <DatabaseBackup className="size-3.5" />
                           </Button>
                         }
                       />
-                      <TooltipContent>Discard cached totals and sync again</TooltipContent>
+                      <TooltipContent>
+                        Discard cached totals and sync again
+                      </TooltipContent>
                     </Tooltip>
                     {!service.auto && (
                       <Button
                         variant="ghost"
                         size="icon-sm"
                         aria-label={`Remove ${service.name}`}
-                        onClick={() => void run(() => removeService(service.key))}
+                        onClick={() =>
+                          void run(() => removeService(service.key))
+                        }
                       >
                         <Trash2 className="size-3.5" />
                       </Button>
@@ -184,16 +202,28 @@ export function ServicesCard() {
           </TableBody>
         </Table>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void pickRegistration()}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void pickRegistration()}
+          >
             <FilePlus />
             Add registration file…
           </Button>
-          <Button variant="outline" size="sm" onClick={() => setRemoteOpen(true)}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setRemoteOpen(true)}
+          >
             <Globe />
             Add remote service
           </Button>
         </div>
-        {error && <p className="text-xs text-destructive">{error}</p>}
+        {error && (
+          <p className="cursor-auto text-xs text-destructive select-text">
+            {error}
+          </p>
+        )}
       </CardContent>
       <AddRemoteServiceDialog open={remoteOpen} onOpenChange={setRemoteOpen} />
     </Card>
