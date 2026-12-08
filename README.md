@@ -12,7 +12,7 @@
 <img alt="shadcn/ui" src="https://img.shields.io/badge/ui-shadcn%2Fui-101014">
 <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-blue">
 
-<img src="design/screenshot.png" alt="chronotile overview" width="800">
+<img src="design/screenshot.png" alt="Chronotile overview with demo data: stat cards, daily cost and token charts, and a full-year spend heatmap" width="800">
 
 </div>
 
@@ -54,11 +54,11 @@ A service that isn't running shows as offline. Chronotile never starts one.
   daily spend or token intensity, with the selected range highlighted and the rest dimmed.
 - **Per-model stats**: cost share, daily stacked trends, step/session counts, and median (p50)
   output tokens-per-second and time to first token, measured from your own traffic. Each row
-  expands into its individual variants (reasoning effort and friends); the provider is shown as a
-  `provider/model` label.
-- **Agent & tool analytics**: which agents spend the money (agents have stable ids, so there's
-  nothing to merge); per-tool call counts, error rates, p50/p95 durations, and calls repeated with
-  identical arguments.
+  expands into its individual variants (reasoning effort and friends), each with its own timings;
+  the provider is shown as a `provider/model` label.
+- **Agent & tool analytics**: which agents spend the money and how fast they answer (agents have
+  stable ids, so there's nothing to merge); per-tool call counts, error rates, p50/p95 durations,
+  and calls repeated with identical arguments inside one session.
 - **Skills**: how often each skill is loaded, split between loaded by an agent and attached by
   you, with the sessions, projects, and first/last use behind each one.
 - **Projects & files**: spend and activity per project, with project icons, plus the individual
@@ -116,14 +116,19 @@ NSIS installer and `.msi` on Windows, `.deb`/`.rpm`/`.AppImage` on Linux.
 
 ## Quick start
 
-1. Start OpenCode v2, then launch Chronotile. The default service (registered in
-   `~/.local/state/opencode/service.json`) and any [ocp](https://github.com/xterr/ocp) profiles are
-   detected automatically, and their history is synced in the background on first run.
+1. Start OpenCode v2, then launch Chronotile. It finds services through their registration files
+   and syncs their history in the background on first run:
+   - the default service: `~/.local/state/opencode/service.json`, plus
+     `$XDG_STATE_HOME/opencode/service.json` when that points somewhere else;
+   - every [ocp](https://github.com/xterr/ocp) profile:
+     `~/.config/ocp/profiles/*/data/state/opencode/service.json` (and the same under
+     `$XDG_CONFIG_HOME/ocp`).
 2. Add more under **Settings → OpenCode services**: pick a registration file, or add a remote
-   service with its URL and password. Services that aren't running show as offline.
-3. Pick a project and a time range in the top bar; every page follows.
-4. Data updates live from OpenCode's event stream, with a 5-minute fallback sync. Use **Refresh**
-   in the service menu to force one.
+   service with its URL and password. Services that aren't running show as offline and keep their
+   synced history.
+3. Pick a project, a time range and the services to include in the top bar; every page follows.
+4. Data updates live from OpenCode's event stream, with a 5-minute fallback sync. **Sync now**
+   (the refresh button in the top bar) forces one; its menu also rebuilds a single service.
 
 ## How it works
 
@@ -133,7 +138,7 @@ dashboard reads only from that cache:
 | What | Where | Notes |
 | --- | --- | --- |
 | OpenCode services | local registration files or remote URLs | queried over HTTP with the service password; Chronotile never starts one |
-| aggregate cache | `~/Library/Application Support/design.xterr.chronotile/cache-v2.db` | ids, model/agent/tool/skill names, file paths, error types and numbers. **No conversation content** |
+| aggregate cache | `~/Library/Application Support/design.xterr.chronotile/cache-v2.db` | ids, model/agent/tool/skill names, file paths, error types and numbers. **No conversation content.** About 8 MB for ~360 sessions across three services in testing |
 | manual services | `.../design.xterr.chronotile/services.json` | manually added registration files and remote services |
 | refresh | live events + every 5 min + manual | only sessions that changed are re-read |
 
@@ -144,8 +149,10 @@ count, because its old rows are swapped out rather than added to. Deletions are 
 sessions that no longer exist in OpenCode are removed.
 
 Cost is whatever OpenCode recorded for each message. Chronotile doesn't price anything itself.
-The session browser and transcripts aren't cached at all; they load live from the API each time
-you open them.
+Its totals match OpenCode's own `/api/experimental/session/stats` on steps, cost, tokens, prompts
+and per-tool outcomes; compaction spend is shown on top, since it's real spend that endpoint leaves
+out. The session browser and transcripts aren't cached at all; they load live from the API each
+time you open them.
 
 ## Pages
 
@@ -154,7 +161,7 @@ you open them.
 | **Overview** | Stat cards with period-over-period change, cache savings, daily cost, daily token mix, full-year heatmap |
 | **Activity** | Steps & sessions per day, working-hours punch card |
 | **Models** | Cost share donut, stacked daily cost, per-model table with p50 tok/s and p50 time to first token, expandable per variant |
-| **Agents** | The same breakdown, keyed by agent |
+| **Agents** | The same breakdown keyed by agent, with p50 tok/s and time to first token per agent |
 | **Tools** | Call counts, error rates, p50/p95 durations, and calls repeated with identical arguments |
 | **Skills** | Loads per skill split into loaded-by-agent vs. attached-by-user, with sessions and projects |
 | **Projects** | Spend per project, with project icons |
@@ -162,6 +169,19 @@ you open them.
 | **Sessions** | Median / p95 / peak session cost, plus a live, searchable session browser with subagent children and a transcript view |
 | **Reliability** | Errors by type *and message*, retries, compactions (failures included), turn outcomes, context-window pressure |
 | **Settings** | OpenCode services, theme, preferences, updates |
+
+<table>
+  <tr>
+    <td><img src="design/screenshots/models.png" alt="Models page: cost share, daily cost by model, and a table with one model expanded into its variants"></td>
+    <td><img src="design/screenshots/sessions.png" alt="Sessions page: session cost stats and the live session browser with one session's subagents expanded"></td>
+  </tr>
+  <tr>
+    <td><img src="design/screenshots/transcript.png" alt="A session transcript: the prompt, assistant steps with tool calls and durations, and the turn outcome"></td>
+    <td><img src="design/screenshots/reliability.png" alt="Reliability page: error and compaction counts, error breakdown, turn outcomes, and context-window pressure"></td>
+  </tr>
+</table>
+
+Screenshots use invented demo data.
 
 ## Data & privacy
 
@@ -201,11 +221,18 @@ yarn tauri dev       # runs vite + the tauri shell with hot reload
 Quality gates:
 
 ```sh
-yarn typecheck                                     # tsc
-yarn lint                                          # eslint
-yarn build                                         # vite production build
-cargo check --manifest-path src-tauri/Cargo.toml   # rust
+yarn lint                                                                 # eslint
+yarn build                                                                # tsc -b + vite production build
+cargo fmt --check --manifest-path src-tauri/Cargo.toml                    # rust formatting
+cargo clippy --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
+cargo test --manifest-path src-tauri/Cargo.toml                           # unit tests
 ```
+
+A few ignored tests sync real services and compare the reads against OpenCode's own numbers. They
+need running OpenCode v2 services in [ocp](https://github.com/xterr/ocp) profiles, named with
+`CHRONOTILE_SMOKE_PROFILE` and `CHRONOTILE_VERIFY_PROFILES` (defaults: `personal`, and
+`personal,work`); see the module docs in `src-tauri/src/sync/`. Run them with
+`cargo test --manifest-path src-tauri/Cargo.toml -- --ignored --nocapture`.
 
 The frontend lives in `src/` (React 19, Tailwind 4, shadcn/ui, Recharts, TanStack Query); the backend in
 `src-tauri/src/` — `api/` and `sync/` talk to OpenCode, `cache/` holds the aggregate cache and read
@@ -216,8 +243,8 @@ layer. Logo proposals and brand assets live in `design/`.
 The git tag is the single source of truth. To cut a release:
 
 ```sh
-git tag 0.2.0            # exact version, no v prefix
-git push origin 0.2.0
+git tag 2.0.0            # exact version, no v prefix
+git push origin 2.0.0
 ```
 
 Pushing the tag triggers [`release.yml`](.github/workflows/release.yml): it stamps the tag's version
