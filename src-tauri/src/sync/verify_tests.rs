@@ -44,6 +44,7 @@ struct Quiet;
 impl Signals for Quiet {
     fn data_changed(&self) {}
     fn services_changed(&self) {}
+    fn live_changed(&self) {}
 }
 
 fn env_ms(name: &str) -> Option<i64> {

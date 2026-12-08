@@ -39,6 +39,15 @@ pub(super) async fn events_loop(engine: Arc<Engine>, worker: Arc<Worker>) {
                         // The receiver only closes when the worker stops.
                         let _ = worker.dirty.send(id);
                     }
+                    LiveEvent::Step {
+                        session,
+                        generated,
+                        at,
+                    } => {
+                        let _ = worker.dirty.send(session);
+                        engine.activity.record(at, generated);
+                        engine.signals.live_changed();
+                    }
                     LiveEvent::Deleted(id) => spawn_delete(&engine, &worker, id),
                     LiveEvent::Ignored => {}
                 })

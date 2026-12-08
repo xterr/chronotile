@@ -4,6 +4,7 @@ import { AppSidebar, type Page } from "@/components/app-sidebar"
 import { ProjectPicker } from "@/components/project-picker"
 import { RangePicker } from "@/components/range-picker"
 import { ServiceMenu } from "@/components/service-menu"
+import { SessionSheet } from "@/components/session-sheet"
 import { UpdatePrompt } from "@/components/update-prompt"
 import {
   SidebarInset,
@@ -11,6 +12,8 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { useTauriEvent } from "@/hooks/use-tauri-event"
+import { OPEN_SESSION_EVENT, type SessionRow } from "@/lib/api"
 import { ActivityPage } from "@/pages/activity"
 import { AgentsPage } from "@/pages/agents"
 import { ModelsPage } from "@/pages/models"
@@ -100,6 +103,13 @@ function EmptyState({ message }: { message: string }) {
   )
 }
 
+/** Opens the transcript of a session clicked in the tray popover. */
+function TraySession() {
+  const [session, setSession] = useState<SessionRow | null>(null)
+  useTauriEvent<SessionRow>(OPEN_SESSION_EVENT, setSession)
+  return <SessionSheet session={session} onClose={() => setSession(null)} />
+}
+
 export function App() {
   return (
     <SettingsProvider>
@@ -107,6 +117,7 @@ export function App() {
         <TooltipProvider delay={100} closeDelay={0}>
           <Shell />
           <UpdatePrompt />
+          <TraySession />
         </TooltipProvider>
       </DashboardProvider>
     </SettingsProvider>

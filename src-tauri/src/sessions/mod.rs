@@ -3,6 +3,7 @@
 //! counts and project names are looked up in the cache.
 
 pub mod merge;
+pub mod running;
 pub mod transcript;
 
 use std::collections::HashMap;
@@ -135,10 +136,20 @@ pub async fn list(
         })
         .collect();
     let (merged, next) = merge_page(&sources, &cursor, query.limit, query.from).await;
+    let rows = to_rows(cache, &services, merged).await?;
+    Ok(SessionPage { rows, cursor: next })
+}
 
+/// Maps API sessions, tagged with their service key, to decorated rows in
+/// the same order (sessions of unknown services are skipped).
+async fn to_rows(
+    cache: Arc<Cache>,
+    services: &[(ServiceDef, ApiClient)],
+    sessions: Vec<(String, SessionInfo)>,
+) -> AppResult<Vec<SessionRow>> {
     let mut by_service: HashMap<String, Decorations> = HashMap::new();
-    for (def, _) in &services {
-        let ids: Vec<String> = merged
+    for (def, _) in services {
+        let ids: Vec<String> = sessions
             .iter()
             .filter(|(key, _)| *key == def.key)
             .map(|(_, info)| info.id.clone())
@@ -151,12 +162,11 @@ pub async fn list(
         }
     }
     let empty = Decorations::default();
-    let rows = merged
+    Ok(sessions
         .into_iter()
         .filter_map(|(key, info)| {
             let (def, _) = services.iter().find(|(def, _)| def.key == key)?;
             Some(row(def, info, by_service.get(&key).unwrap_or(&empty)))
         })
-        .collect();
-    Ok(SessionPage { rows, cursor: next })
+        .collect())
 }

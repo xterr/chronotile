@@ -17,6 +17,7 @@ use crate::service::store::ManualEntry;
 use crate::service::Service;
 use crate::sessions::transcript::{self, MessagePage};
 use crate::sessions::{self, ListQuery, SessionPage};
+use crate::snapshot::{self, TraySnapshot};
 use crate::sync::Engine;
 
 pub struct AppState {
@@ -247,4 +248,13 @@ pub async fn get_session_messages(
 ) -> AppResult<MessagePage> {
     let client = state.engine.client(&service_key).await?;
     transcript::messages(&client, &session_id, cursor.as_deref(), limit).await
+}
+
+/// What the tray popover shows for the given services.
+#[tauri::command]
+pub async fn get_tray_snapshot(
+    state: State<'_, AppState>,
+    services: Vec<String>,
+) -> AppResult<TraySnapshot> {
+    snapshot::tray_snapshot(&state.engine, &services).await
 }

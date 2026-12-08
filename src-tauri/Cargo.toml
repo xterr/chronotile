@@ -6,7 +6,7 @@ authors = ["xterr design"]
 license = ""
 repository = ""
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.92"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -15,18 +15,18 @@ name = "app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.6.3", features = [] }
+tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
 # Correctly rounded float parsing: costs match the API to the last bit.
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
-tauri = { version = "2.11.3", features = [] }
-tauri-plugin-log = "2"
+tauri = { version = "2.13.0", features = ["tray-icon"] }
+tauri-plugin-log = "2.10.2"
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 dirs = "6.0.0"
-tauri-plugin-dialog = "2.7.2"
+tauri-plugin-dialog = "2.9.0"
 chrono = "0.4.45"
 tokio = { version = "1.53.1", features = ["sync", "time", "rt", "macros"] }
 # reqwest 0.13 has no `rustls-tls` feature. `rustls` would pull aws-lc-rs (a
@@ -39,5 +39,6 @@ thiserror = "2"
 base64 = "0.22"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-updater = "2"
-tauri-plugin-process = "2"
+tauri-plugin-updater = "2.14.1"
+tauri-plugin-process = "2.4.0"
+tauri-plugin-positioner = { version = "2.4.0", features = ["tray-icon"] }

@@ -6,7 +6,10 @@ mod hist;
 mod service;
 mod sessions;
 mod signals;
+mod snapshot;
 mod sync;
+#[cfg(desktop)]
+mod tray;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -95,6 +98,9 @@ pub fn run() {
         }
     });
 
+    #[cfg(desktop)]
+    let builder = builder.on_window_event(tray::on_window_event);
+
     builder
         .setup(|app| {
             #[cfg(desktop)]
@@ -102,6 +108,7 @@ pub fn run() {
                 app.handle()
                     .plugin(tauri_plugin_updater::Builder::new().build())?;
                 app.handle().plugin(tauri_plugin_process::init())?;
+                app.handle().plugin(tauri_plugin_positioner::init())?;
             }
 
             if cfg!(debug_assertions) {
@@ -120,6 +127,8 @@ pub fn run() {
             let signals = signals::TauriSignals::new(app.handle().clone());
             let engine = Engine::new(cache, registry, http, signals);
             engine.start();
+            #[cfg(desktop)]
+            tray::setup(app.handle(), engine.clone())?;
             app.manage(AppState { engine });
             Ok(())
         })
@@ -146,8 +155,18 @@ pub fn run() {
             commands::get_session_costs,
             commands::get_file_stats,
             commands::list_sessions,
-            commands::get_session_messages
+            commands::get_session_messages,
+            commands::get_tray_snapshot,
+            #[cfg(desktop)]
+            tray::show_main_window
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, _event| {
+            // A Dock click while the main window is hidden brings it back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                tray::show_main_logged(_app);
+            }
+        });
 }
