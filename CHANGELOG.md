@@ -22,6 +22,8 @@ All notable changes to this project are documented here.
 ### Miscellaneous
 
 - Changed gitignore
+- Release 2.0.0
+- Release 1.1.0
 
 ## [1.1.0] - 2026-10-01
 
