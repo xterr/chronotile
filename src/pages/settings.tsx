@@ -32,8 +32,10 @@ export function SettingsPage() {
           <CardTitle>Appearance</CardTitle>
           <CardDescription>
             Theme for the application. You can also press{" "}
-            <kbd className="rounded border px-1 font-mono text-xs">d</kbd> to
-            toggle dark mode.
+            <kbd className="rounded-[4px] border-[0.5px] border-input bg-(--control) px-1 font-mono text-xs shadow-[0_0.5px_0_var(--input)]">
+              d
+            </kbd>{" "}
+            to toggle dark mode.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -218,7 +220,11 @@ function UpdatesCard() {
           </div>
         )}
 
-        {error && <p className="text-xs text-destructive">{error}</p>}
+        {error && (
+          <p className="cursor-auto text-xs text-destructive select-text">
+            {error}
+          </p>
+        )}
       </CardContent>
     </Card>
   )

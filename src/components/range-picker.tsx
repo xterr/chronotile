@@ -2,6 +2,8 @@ import { CalendarRange } from "lucide-react"
 import type { DateRange } from "react-day-picker"
 
 import { Button } from "@/components/ui/button"
+import { SegmentThumb } from "@/components/segment-thumb"
+import { ToolbarCapsule, ToolbarDivider } from "@/components/toolbar-capsule"
 import { Calendar } from "@/components/ui/calendar"
 import {
   DropdownMenu,
@@ -9,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { cn } from "@/lib/utils"
 import { useDashboard, type RangePreset } from "@/state/dashboard-context"
 
 const PRESETS: { value: RangePreset; label: string }[] = [
@@ -36,6 +39,11 @@ function fromISODate(value: string | null): Date | undefined {
   return new Date(year, month - 1, day)
 }
 
+/* The presets and Custom are segments of one muted track: the sliding thumb
+   carries the selection, so the segments themselves stay transparent. */
+const SEGMENT =
+  "relative h-6 rounded-[calc(var(--btn-radius)-2px)] bg-transparent text-(--seg-fg) tabular-nums hover:bg-transparent hover:text-foreground active:bg-transparent aria-expanded:bg-transparent aria-expanded:text-foreground aria-pressed:bg-transparent aria-pressed:text-foreground data-segment-active:text-foreground"
+
 function shortDate(value: string | null): string {
   const date = fromISODate(value)
   return date
@@ -61,10 +69,12 @@ export function RangePicker() {
   }
 
   return (
-    <div className="flex items-center gap-1">
+    <ToolbarCapsule className="relative rounded-(--btn-radius) bg-(--seg-track) p-0.5 shadow-(--seg-track-shadow)">
+      <SegmentThumb activeKey={range} />
       <ToggleGroup
-        variant="outline"
+        variant="default"
         size="sm"
+        className="gap-0"
         value={[range]}
         onValueChange={(value: string[]) => {
           const next = value[0]
@@ -72,19 +82,26 @@ export function RangePicker() {
         }}
       >
         {PRESETS.map((preset) => (
-          <ToggleGroupItem key={preset.value} value={preset.value}>
+          <ToggleGroupItem
+            key={preset.value}
+            value={preset.value}
+            className={cn(SEGMENT, "min-w-10 px-2.25")}
+          >
             {preset.label}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
+      <ToolbarDivider className="mx-0.5 h-3" />
 
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
             <Button
-              variant={range === "custom" ? "secondary" : "outline"}
+              variant="ghost"
               size="sm"
               aria-label="Custom date range"
+              data-segment-active={range === "custom" || undefined}
+              className={cn(SEGMENT, "border-0 pr-2.5 pl-2")}
             >
               <CalendarRange />
               {range === "custom" && customFrom
@@ -118,6 +135,6 @@ export function RangePicker() {
           </div>
         </DropdownMenuContent>
       </DropdownMenu>
-    </div>
+    </ToolbarCapsule>
   )
 }

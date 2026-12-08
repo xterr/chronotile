@@ -53,7 +53,10 @@ export function AddRemoteServiceDialog({
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogContent>
-        <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(event) => void submit(event)}
+        >
           <DialogHeader>
             <DialogTitle>Add remote service</DialogTitle>
             <DialogDescription>
@@ -81,12 +84,25 @@ export function AddRemoteServiceDialog({
               onChange={(event) => setPassword(event.target.value)}
             />
           </label>
-          {error && <p className="text-xs text-destructive">{error}</p>}
+          {error && (
+            <p className="cursor-auto text-xs text-destructive select-text">
+              {error}
+            </p>
+          )}
           <DialogFooter>
-            <Button type="button" variant="ghost" size="sm" onClick={() => close(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => close(false)}
+            >
               Cancel
             </Button>
-            <Button type="submit" size="sm" disabled={saving || url.trim() === ""}>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={saving || url.trim() === ""}
+            >
               {saving ? "Adding…" : "Add service"}
             </Button>
           </DialogFooter>

@@ -28,7 +28,7 @@ export function ModelStrip({ models, tokens }: ModelStripProps) {
           />
         ))}
       </div>
-      <div className="flex items-center gap-2 text-2xs tracking-micro text-muted-foreground">
+      <div className="flex items-center gap-2 text-xs tracking-micro text-muted-foreground">
         <p className="flex min-w-0 items-center gap-2">
           {models.slice(0, 2).map((model, index) => (
             <span key={model.key} className="flex min-w-0 items-center gap-1">

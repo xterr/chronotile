@@ -5,6 +5,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import "./index.css"
 import App from "./App.tsx"
 import { ThemeProvider } from "@/components/theme-provider.tsx"
+import { installNativeChrome } from "@/lib/native-chrome"
+import { GLASS } from "@/lib/platform"
+
+/* Set before the first render: until then the page stays solid. */
+document.documentElement.dataset.glass = GLASS
+installNativeChrome()
 
 /* Reads come from a local rollup cache over IPC, so they are never stale on
    their own - only a new ingest invalidates them, which DashboardProvider

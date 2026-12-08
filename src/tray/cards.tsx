@@ -43,11 +43,11 @@ function TrayCard({
       <div className="mt-0.5 flex items-baseline gap-1.5 text-2xl leading-7 font-semibold tracking-figure tabular-nums">
         {figure}
       </div>
-      <p className="truncate text-2xs tracking-micro text-muted-foreground">
+      <p className="truncate text-xs tracking-micro text-muted-foreground">
         {detail}
       </p>
       <div className="mt-1.5 h-7">{chart}</div>
-      <div className="mt-1 flex items-center justify-between gap-2 text-2xs tracking-micro text-muted-foreground tabular-nums">
+      <div className="mt-1 flex items-center justify-between gap-2 text-xs tracking-micro text-muted-foreground tabular-nums">
         <span className="truncate">{caption}</span>
         <span className="shrink-0 font-medium text-foreground/80">{rate}</span>
       </div>
@@ -69,10 +69,10 @@ function ChangeChip({
   return (
     <span
       className={cn(
-        "inline-flex h-5 items-center gap-0.5 rounded-full px-1.5 text-2xs font-medium tabular-nums",
+        "inline-flex h-5 items-center gap-0.5 rounded-full px-1.5 text-xs font-medium tabular-nums",
         up
           ? "bg-destructive/10 text-destructive"
-          : "bg-primary/10 text-primary dark:bg-chart-1/15 dark:text-chart-1"
+          : "bg-success/10 text-success dark:bg-success/15"
       )}
     >
       <Arrow className="size-3" />
@@ -148,8 +148,8 @@ export function NowCard({ now }: { now: TraySnapshot["now"] }) {
 function LiveDot() {
   return (
     <span aria-hidden className="relative mr-1 flex size-2">
-      <span className="absolute inset-0 rounded-full bg-primary/60 motion-safe:animate-ping dark:bg-chart-1/60" />
-      <span className="relative size-2 rounded-full bg-primary dark:bg-chart-1" />
+      <span className="absolute inset-0 rounded-full bg-success/60 motion-safe:animate-ping" />
+      <span className="relative size-2 rounded-full bg-success" />
     </span>
   )
 }

@@ -30,13 +30,13 @@ function StatusBadge({ status }: { status: string | null }) {
     case "error":
     case "failed":
       return (
-        <Badge variant="destructive" className="h-4 px-1 text-[10px]">
+        <Badge variant="destructive" className="h-4 px-1 text-2xs">
           {status}
         </Badge>
       )
     default:
       return (
-        <Badge variant="secondary" className="h-4 px-1 text-[10px]">
+        <Badge variant="secondary" className="h-4 px-1 text-2xs">
           {status}
         </Badge>
       )
@@ -110,7 +110,9 @@ export function TranscriptPart({ part }: { part: PartView }) {
       return (
         <div className={cn(CHIP, "items-start font-mono")}>
           <Terminal className="mt-0.5 size-3 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 whitespace-pre-wrap">{part.text}</span>
+          <span className="min-w-0 flex-1 whitespace-pre-wrap">
+            {part.text}
+          </span>
           <StatusBadge status={part.status} />
           {part.durationMs !== null && (
             <span className="shrink-0 font-sans text-muted-foreground tabular-nums">

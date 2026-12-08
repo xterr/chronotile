@@ -1,29 +1,63 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/inter";
 
 @custom-variant dark (&:is(.dark *));
 @custom-variant reduced-transparency (@media (prefers-reduced-transparency: reduce));
+/* A native material (Liquid Glass / Mica) is the window background; see
+   src/lib/platform.ts. `:root` lifts these above the plain utilities they
+   override, so a glass style never depends on stylesheet order. */
+@custom-variant glass (&:is(:root[data-glass="mac"] *, :root[data-glass="win"] *));
+@custom-variant glass-mac (&:is(:root[data-glass="mac"] *));
 
 @theme inline {
     --font-heading: var(--font-sans);
-    --font-sans: 'Inter Variable', sans-serif;
-    /* House curves: built-in CSS easings are too weak for UI. Durations stay under 300ms. */
+    /* The platform's own UI font: SF Pro on macOS, Segoe UI Variable on
+       Windows. system-ui brings its optical sizes and size-specific tracking. */
+    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+    /* House curves: built-in CSS easings are too weak for UI. Durations stay under 300ms,
+       except the spring, whose tail is the overshoot settling. */
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
     --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+    --ease-spring: cubic-bezier(0.3, 1.3, 0.5, 1);
     --duration-press: 100ms;
     --duration-fast: 150ms;
+    --duration-materialize: 180ms;
     --duration-panel: 250ms;
-    /* Tracking is size-specific: large type needs negative, small type positive. */
-    --tracking-display: -0.022em;
-    --tracking-figure: -0.015em;
-    --tracking-title: -0.01em;
-    --tracking-micro: 0.01em;
-    /* Captions in compact surfaces (the tray popover), one step below text-xs. */
-    --text-2xs: 0.6875rem;
-    --text-2xs--line-height: 1rem;
+    --duration-spring: 380ms;
+    /* The system font tracks every size by itself (measured in WKWebView),
+       so the roles keep their names but add nothing on top. */
+    --tracking-display: 0em;
+    --tracking-figure: 0em;
+    --tracking-title: 0em;
+    --tracking-micro: 0em;
+    --tracking-control: 0em;
+    /* macOS text styles on Tailwind's scale, as size / leading in px:
+       2xs 10/13 footnote, xs 11/14 subheadline, sm 13/18 body, base 15/20
+       title 3, lg 17/22 title 2, 2xl 22/26 title 1, 3xl 26/32 large title,
+       4xl 28/34 headline figures. */
+    --text-2xs: 0.625rem;
+    --text-2xs--line-height: 0.8125rem;
+    --text-xs: 0.6875rem;
+    --text-xs--line-height: 0.875rem;
+    --text-sm: 0.8125rem;
+    --text-sm--line-height: 1.125rem;
+    --text-base: 0.9375rem;
+    --text-base--line-height: 1.25rem;
+    --text-lg: 1.0625rem;
+    --text-lg--line-height: 1.375rem;
+    --text-xl: 1.25rem;
+    --text-xl--line-height: 1.5rem;
+    --text-2xl: 1.375rem;
+    --text-2xl--line-height: 1.625rem;
+    --text-3xl: 1.625rem;
+    --text-3xl--line-height: 2rem;
+    --text-4xl: 1.75rem;
+    --text-4xl--line-height: 2.125rem;
+    /* Controls: buttons, toggles, inputs, menus. */
+    --text-control: 0.8125rem;
+    --text-control--line-height: 1rem;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -45,6 +79,8 @@
     --color-border: var(--border);
     --color-destructive: var(--destructive);
     --color-warning: var(--warning);
+    --color-success: var(--success);
+    --color-brand: var(--brand);
     --color-accent-foreground: var(--accent-foreground);
     --color-accent: var(--accent);
     --color-muted-foreground: var(--muted-foreground);
@@ -68,95 +104,265 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Colours follow AppKit's semantic set: neutral greys, text as alpha levels
+   of black or white, alpha hairlines, and the Chronotile green as the app
+   accent. Light is Aqua, dark is Dark Aqua. */
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.141 0.005 285.823);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.141 0.005 285.823);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.141 0.005 285.823);
-    --primary: oklch(0.527 0.154 150.069);
-    --primary-foreground: oklch(0.982 0.018 155.826);
-    --secondary: oklch(0.967 0.001 286.375);
-    --secondary-foreground: oklch(0.21 0.006 285.885);
-    --muted: oklch(0.967 0.001 286.375);
-    --muted-foreground: oklch(0.552 0.016 285.938);
-    --accent: oklch(0.967 0.001 286.375);
-    --accent-foreground: oklch(0.21 0.006 285.885);
-    --destructive: oklch(0.577 0.245 27.325);
-    --warning: oklch(0.666 0.179 58.318);
-    --border: oklch(0.92 0.004 286.32);
-    --input: oklch(0.92 0.004 286.32);
-    --ring: oklch(0.705 0.015 286.067);
-    --chart-1: oklch(0.6 0.15 150);
-    --chart-2: oklch(0.55 0.18 255);
-    --chart-3: oklch(0.75 0.14 75);
-    --chart-4: oklch(0.55 0.2 300);
-    --chart-5: oklch(0.62 0.19 15);
-    --chart-6: oklch(0.68 0.12 210);
-    --chart-7: oklch(0.72 0.16 120);
-    --chart-8: oklch(0.65 0.02 275);
+    --background: #F0F0F0; /* windowBackgroundColor: the content panel */
+    /* labelColor (85%) composited: opaque, because buttons and tooltips fill with it */
+    --foreground: #262626;
+    --card: #FFFFFF; /* controlBackgroundColor */
+    --card-foreground: #262626;
+    --popover: #F6F6F6; /* menus and dialogs */
+    --popover-foreground: #262626;
+    /* The accent is neutral ink (white in dark); the brand green is kept for
+       data visualisation (--brand) and status (--success) only. */
+    --primary: #262626;
+    --primary-foreground: #FFFFFF;
+    --brand: #007D2F;
+    --secondary: rgb(0 0 0 / 0.06);
+    --secondary-foreground: #262626;
+    --muted: rgb(0 0 0 / 0.05);
+    --muted-foreground: rgb(0 0 0 / 0.55); /* secondaryLabelColor */
+    --accent: rgb(0 0 0 / 0.07); /* unemphasised selection, hover, menu highlight */
+    --accent-foreground: #262626;
+    /* Status colours are the accessible system variants: safe as text. */
+    --destructive: #D70015;
+    --warning: #A85400;
+    --success: #007D2F;
+    --border: rgb(0 0 0 / 0.1); /* separatorColor */
+    --input: rgb(0 0 0 / 0.15);
+    --ring: rgb(0 0 0 / 0.28); /* keyboardFocusIndicatorColor */
+    /* Series colours: Apple's system colours, the brand green first. */
+    --chart-1: #1DA948;
+    --chart-2: #007AFF;
+    --chart-3: #FF9500;
+    --chart-4: #1F9FB6;
+    --chart-5: #AF52DE;
+    --chart-6: #FF2D55;
+    --chart-7: #F2B600;
+    --chart-8: #8E8E93;
     --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.141 0.005 285.823);
-    --sidebar-primary: oklch(0.627 0.194 149.214);
-    --sidebar-primary-foreground: oklch(0.982 0.018 155.826);
-    --sidebar-accent: oklch(0.967 0.001 286.375);
-    --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
-    --sidebar-border: oklch(0.92 0.004 286.32);
-    --sidebar-ring: oklch(0.705 0.015 286.067);
+    /* The solid sidebar; on glass it is transparent and its text is vibrant. */
+    --sidebar: #E8E8E8;
+    --sidebar-foreground: rgb(0 0 0 / 0.85);
+    --sidebar-primary: rgb(0 0 0 / 0.85);
+    --sidebar-primary-foreground: #FFFFFF;
+    --sidebar-accent: rgb(0 0 0 / 0.08);
+    --sidebar-accent-foreground: rgb(0 0 0 / 0.85);
+    --sidebar-border: rgb(0 0 0 / 0.1);
+    --sidebar-ring: rgb(0 0 0 / 0.28);
+
+    --label-tertiary: rgb(0 0 0 / 0.3);
+    --label-quaternary: rgb(0 0 0 / 0.12);
+    --control: #FFFFFF; /* controlColor: push buttons, segment thumb */
+    --field: #FFFFFF; /* textBackgroundColor */
+    --grid: rgb(0 0 0 / 0.07); /* gridColor: table and chart rules */
+    --selection: #6B6B70; /* selectedContentBackgroundColor, graphite */
+    --selection-foreground: #FFFFFF;
+    --selection-inactive: #DCDCDC; /* the window is not key */
+    --text-selection: rgb(0 0 0 / 0.14);
+    --scrim: rgb(0 0 0 / 0.2);
+    --card-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.09), 0 1px 2px rgb(0 0 0 / 0.04);
+    --panel-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.14), 0 1px 3px rgb(0 0 0 / 0.06), 0 6px 20px -6px rgb(0 0 0 / 0.1);
+
+    /* Control language ("Precision"): no glass on controls, 0.5px alpha
+       hairlines, one 8px radius (6px inside a 2px track), ink primary.
+       Controls are white (controlColor) on the grey panel and on cards alike,
+       so the same tokens hold on glass and non-glass platforms. */
+    --btn-radius: 8px;
+    --btn-radius-xs: 6px;
+    --btn-primary-bg: var(--foreground);
+    --btn-primary-fg: #FFFFFF;
+    --btn-primary-hover: #3A3A3A;
+    --btn-primary-press: #4A4A4A;
+    --btn-primary-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.9), 0 1px 2px rgb(0 0 0 / 0.18);
+    --btn-outline-bg: var(--control);
+    --btn-outline-hover: #F8F8F8;
+    --btn-outline-press: #EDEDED;
+    --btn-outline-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.14), 0 0.5px 1.5px rgb(0 0 0 / 0.1);
+    --btn-secondary-bg: rgb(0 0 0 / 0.06);
+    --btn-secondary-hover: rgb(0 0 0 / 0.09);
+    --btn-secondary-press: rgb(0 0 0 / 0.12);
+    --btn-ghost-fg: var(--muted-foreground);
+    --btn-ghost-hover: rgb(0 0 0 / 0.05);
+    --btn-ghost-press: rgb(0 0 0 / 0.09);
+    --btn-danger-bg: var(--control);
+    --btn-danger-hover: #FDF3F3;
+    --btn-danger-press: #FBE6E7;
+    --btn-danger-shadow: 0 0 0 0.5px rgb(215 0 21 / 0.4), 0 0.5px 1.5px rgb(0 0 0 / 0.08);
+    --btn-focus: var(--ring);
+    --seg-track: rgb(0 0 0 / 0.06);
+    --seg-track-shadow: 0 0 #0000;
+    --seg-fg: var(--muted-foreground);
+    --seg-on-bg: #FFFFFF;
+    --seg-on-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 1px 2px rgb(0 0 0 / 0.12);
+    --control-divider: rgb(0 0 0 / 0.12);
+    --input-radius: 8px;
+    --input-bg: var(--field);
+    --input-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.2), inset 0 0.5px 1px rgb(0 0 0 / 0.05);
+    --dialog-radius: 14px;
+    --dialog-bg: var(--popover);
+    --dialog-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.16), 0 10px 30px -6px rgb(0 0 0 / 0.2), 0 36px 70px -18px rgb(0 0 0 / 0.3);
+    --menu-radius: 10px;
+    --menu-item-radius: 6px;
+    --menu-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.14), 0 4px 12px -2px rgb(0 0 0 / 0.12), 0 16px 32px -8px rgb(0 0 0 / 0.16);
 }
 
 .dark {
-    --background: oklch(0.141 0.005 285.823);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.21 0.006 285.885);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.21 0.006 285.885);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.448 0.119 151.328);
-    --primary-foreground: oklch(0.982 0.018 155.826);
-    --secondary: oklch(0.274 0.006 286.033);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.274 0.006 286.033);
-    --muted-foreground: oklch(0.705 0.015 286.067);
-    --accent: oklch(0.274 0.006 286.033);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --warning: oklch(0.769 0.188 70.08);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.552 0.016 285.938);
-    --chart-1: oklch(0.7 0.17 150);
-    --chart-2: oklch(0.65 0.17 255);
-    --chart-3: oklch(0.8 0.15 75);
-    --chart-4: oklch(0.66 0.2 300);
-    --chart-5: oklch(0.7 0.18 15);
-    --chart-6: oklch(0.75 0.13 210);
-    --chart-7: oklch(0.8 0.17 120);
-    --chart-8: oklch(0.6 0.02 275);
-    --sidebar: oklch(0.21 0.006 285.885);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.723 0.219 149.579);
-    --sidebar-primary-foreground: oklch(0.982 0.018 155.826);
-    --sidebar-accent: oklch(0.274 0.006 286.033);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.552 0.016 285.938);
+    --background: #1E1E1E;
+    --foreground: #DFDFDF;
+    --card: #2A2A2A;
+    --card-foreground: #DFDFDF;
+    --popover: #323232;
+    --popover-foreground: #DFDFDF;
+    --primary: #EDEDED;
+    --primary-foreground: #1E1E1E;
+    --brand: #2CD46B;
+    --secondary: rgb(255 255 255 / 0.09);
+    --secondary-foreground: #DFDFDF;
+    --muted: rgb(255 255 255 / 0.07);
+    --muted-foreground: rgb(255 255 255 / 0.55);
+    --accent: rgb(255 255 255 / 0.1);
+    --accent-foreground: #DFDFDF;
+    --destructive: #FF7B72;
+    --warning: #FF9F0A;
+    --success: #2CD46B;
+    --border: rgb(255 255 255 / 0.1);
+    --input: rgb(255 255 255 / 0.16);
+    --ring: rgb(255 255 255 / 0.4);
+    --chart-1: #2CD46B;
+    --chart-2: #0A84FF;
+    --chart-3: #FF9F0A;
+    --chart-4: #40C8E0;
+    --chart-5: #BF5AF2;
+    --chart-6: #FF375F;
+    --chart-7: #FFD60A;
+    --chart-8: #98989D;
+    --sidebar: #282828;
+    --sidebar-foreground: rgb(255 255 255 / 0.85);
+    --sidebar-primary: rgb(255 255 255 / 0.85);
+    --sidebar-primary-foreground: #1E1E1E;
+    --sidebar-accent: rgb(255 255 255 / 0.1);
+    --sidebar-accent-foreground: rgb(255 255 255 / 0.85);
+    --sidebar-border: rgb(255 255 255 / 0.1);
+    --sidebar-ring: rgb(255 255 255 / 0.4);
+
+    --label-tertiary: rgb(255 255 255 / 0.3);
+    --label-quaternary: rgb(255 255 255 / 0.12);
+    --control: rgb(255 255 255 / 0.1);
+    --field: rgb(0 0 0 / 0.22); /* a recessed well */
+    --grid: rgb(255 255 255 / 0.07);
+    --selection: #5A5A5E;
+    --selection-foreground: #FFFFFF;
+    --selection-inactive: #464646;
+    --text-selection: rgb(255 255 255 / 0.22);
+    --scrim: rgb(0 0 0 / 0.45);
+    --card-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.07), inset 0 0.5px 0 rgb(255 255 255 / 0.05);
+    --panel-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.65), inset 0 0 0 0.5px rgb(255 255 255 / 0.07), 0 6px 20px -6px rgb(0 0 0 / 0.4);
+
+    /* Dark: depth comes from edge light (hairlines, top highlights), not
+       shadows; the primary is a light button with ink text. */
+    --btn-primary-fg: #1E1E1E;
+    --btn-primary-hover: #F2F2F2;
+    --btn-primary-press: #C8C8C8;
+    --btn-primary-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.2), 0 1px 2px rgb(0 0 0 / 0.4);
+    --btn-outline-hover: rgb(255 255 255 / 0.13);
+    --btn-outline-press: rgb(255 255 255 / 0.17);
+    --btn-outline-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.09), inset 0 0.5px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(0 0 0 / 0.28);
+    --btn-secondary-bg: rgb(255 255 255 / 0.09);
+    --btn-secondary-hover: rgb(255 255 255 / 0.12);
+    --btn-secondary-press: rgb(255 255 255 / 0.16);
+    --btn-ghost-hover: rgb(255 255 255 / 0.07);
+    --btn-ghost-press: rgb(255 255 255 / 0.11);
+    --btn-danger-bg: rgb(255 123 114 / 0.1);
+    --btn-danger-hover: rgb(255 123 114 / 0.16);
+    --btn-danger-press: rgb(255 123 114 / 0.22);
+    --btn-danger-shadow: 0 0 0 0.5px rgb(255 123 114 / 0.35);
+    --seg-track: rgb(255 255 255 / 0.07);
+    --seg-on-bg: rgb(255 255 255 / 0.16);
+    --seg-on-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.1), 0 0 0 0.5px rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.4);
+    --control-divider: rgb(255 255 255 / 0.13);
+    --input-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.14);
+    --dialog-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.7), inset 0 0 0 0.5px rgb(255 255 255 / 0.14), 0 10px 30px -6px rgb(0 0 0 / 0.5), 0 36px 70px -18px rgb(0 0 0 / 0.6);
+    --menu-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.7), inset 0 0 0 0.5px rgb(255 255 255 / 0.14), 0 8px 24px -4px rgb(0 0 0 / 0.5), 0 20px 40px -8px rgb(0 0 0 / 0.5);
+}
+
+/* Increased contrast: hairlines become real 1px borders, separators and
+   secondary text gain weight, the focus ring turns solid. */
+@media (prefers-contrast: more) {
+    :root {
+        --muted-foreground: rgb(0 0 0 / 0.7);
+        --border: rgb(0 0 0 / 0.3);
+        --grid: rgb(0 0 0 / 0.2);
+        --card-shadow: 0 0 0 1px rgb(0 0 0 / 0.4);
+        --panel-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+        --btn-outline-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+        --btn-danger-shadow: 0 0 0 1px var(--destructive);
+        --seg-track-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.35);
+        --seg-on-shadow: 0 0 0 1px rgb(0 0 0 / 0.6);
+        --control-divider: rgb(0 0 0 / 0.45);
+        --input-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+        --dialog-shadow: 0 0 0 1px rgb(0 0 0 / 0.5), 0 32px 64px -16px rgb(0 0 0 / 0.22);
+        --menu-shadow: 0 0 0 1px rgb(0 0 0 / 0.5), 0 16px 32px -8px rgb(0 0 0 / 0.12);
+        --ring: var(--primary);
+        --sidebar-ring: var(--primary);
+        --btn-focus: var(--foreground);
+    }
+    .dark {
+        --muted-foreground: rgb(255 255 255 / 0.72);
+        --border: rgb(255 255 255 / 0.3);
+        --grid: rgb(255 255 255 / 0.2);
+        --card-shadow: 0 0 0 1px rgb(255 255 255 / 0.4);
+        --panel-shadow: 0 0 0 1px rgb(255 255 255 / 0.5);
+        --btn-outline-shadow: 0 0 0 1px rgb(255 255 255 / 0.5);
+        --seg-track-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35);
+        --seg-on-shadow: 0 0 0 1px rgb(255 255 255 / 0.6);
+        --control-divider: rgb(255 255 255 / 0.45);
+        --input-shadow: 0 0 0 1px rgb(255 255 255 / 0.5);
+        --dialog-shadow: 0 0 0 1px rgb(255 255 255 / 0.5), 0 32px 64px -16px rgb(0 0 0 / 0.6);
+        --menu-shadow: 0 0 0 1px rgb(255 255 255 / 0.5), 0 20px 40px -8px rgb(0 0 0 / 0.5);
+    }
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
     }
-  body {
-    @apply bg-background text-foreground;
-    }
-  button:not(:disabled), [role="button"]:not(:disabled) {
-    cursor: pointer;
-    }
+  /* Chrome is not a document: nothing in it is selectable and the pointer
+     stays an arrow. Text opts back in where copying matters (fields, data
+     tables, transcripts, figures) with `cursor-auto select-text`. */
   html {
     @apply font-sans;
+    color-scheme: light;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    }
+  html.dark {
+    color-scheme: dark;
+    }
+  body {
+    @apply bg-background text-sm text-foreground select-none;
+    cursor: default;
+    -webkit-touch-callout: none;
+    }
+  button, [role="button"], label, summary, select {
+    cursor: default;
+    }
+  a[href] {
+    cursor: pointer;
+    }
+  img, svg, a {
+    -webkit-user-drag: none;
+    }
+  input, textarea, [contenteditable="true"], pre, code {
+    @apply cursor-auto select-text;
+    }
+  input, textarea {
+    caret-color: var(--primary);
+    }
+  ::selection {
+    background-color: var(--text-selection);
     }
   /* macOS WKWebView has no native bounce toggle (wry#557); root must be
      locked via CSS: no root scrolling + overscroll-behavior kills the
@@ -168,6 +374,151 @@
     overflow: hidden;
     overscroll-behavior: none;
     }
+  /* The native material shows through; only the content panel is opaque.
+     Reduced transparency turns the window into the solid sidebar colour. */
+  :root:is([data-glass="mac"], [data-glass="win"]),
+  :root:is([data-glass="mac"], [data-glass="win"]) body {
+    background-color: transparent;
+    }
+  @media (prefers-reduced-transparency: reduce) {
+    :root:is([data-glass="mac"], [data-glass="win"]) {
+      background-color: var(--sidebar);
+      }
+  }
+}
+
+/* Emphasised selection, as NSTableView draws it: the accent fills the row
+   and everything inside inverts, because the row re-points the colour tokens
+   its content reads. When the window is not key it falls back to grey. */
+@utility selection-emphasized {
+  --foreground: var(--selection-foreground);
+  --muted-foreground: rgb(255 255 255 / 0.8);
+  --border: rgb(255 255 255 / 0.4);
+  --secondary: rgb(255 255 255 / 0.18);
+  --secondary-foreground: var(--selection-foreground);
+  --primary: var(--selection-foreground);
+  --destructive: var(--selection-foreground);
+  --warning: var(--selection-foreground);
+  --success: var(--selection-foreground);
+  --btn-ghost-fg: rgb(255 255 255 / 0.8);
+  --btn-ghost-hover: rgb(255 255 255 / 0.16);
+  --btn-ghost-press: rgb(255 255 255 / 0.24);
+  border-color: transparent;
+  background-color: var(--selection);
+  box-shadow: 0 -0.5px 0 var(--selection);
+  color: var(--selection-foreground);
+  :root[data-window="inactive"] & {
+    --foreground: inherit;
+    --muted-foreground: inherit;
+    --border: inherit;
+    --secondary: inherit;
+    --secondary-foreground: inherit;
+    --primary: inherit;
+    --destructive: inherit;
+    --warning: inherit;
+    --success: inherit;
+    --btn-ghost-fg: inherit;
+    --btn-ghost-hover: inherit;
+    --btn-ghost-press: inherit;
+    background-color: var(--selection-inactive);
+    box-shadow: 0 -0.5px 0 var(--selection-inactive);
+    color: var(--foreground);
+  }
+}
+
+/* Glass materials. They belong to the navigation layer only (tooltips,
+   sheets) and always float over solid content - never glass on glass.
+   Toolbar controls, menus and dialogs stay solid. Apply them through the
+   `glass:` variant. */
+@utility glass-overlay {
+  @apply bg-popover/70 shadow-xl ring-1 ring-black/5 backdrop-blur-2xl backdrop-saturate-150 dark:ring-white/10;
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: var(--popover);
+    backdrop-filter: none;
+  }
+  @media (prefers-contrast: more) {
+    @apply ring-border;
+  }
+}
+
+/* The opaque content panel, inset in the window and concentric with it: a
+   hairline and a soft lift off the glass. */
+@utility glass-panel {
+  @apply rounded-2xl;
+  box-shadow: var(--panel-shadow);
+}
+
+/* Scroll edge: where content slides under the floating toolbar it softens
+   into a short blur and fade instead of meeting a hard border. */
+@utility scroll-edge {
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 --spacing(-4) 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(to bottom, color-mix(in oklab, var(--background) 80%, transparent) 40%, transparent);
+    backdrop-filter: blur(--theme(--blur-sm));
+    mask-image: linear-gradient(to bottom, black 55%, transparent);
+    opacity: 0;
+    transition: opacity var(--duration-panel) var(--ease-out);
+  }
+  &[data-scrolled]::before {
+    opacity: 1;
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    &::before {
+      background: linear-gradient(to bottom, var(--background) 60%, transparent);
+      backdrop-filter: none;
+    }
+  }
+}
+
+/* Glass surfaces arrive as a material, not a fade: opacity, scale and blur
+   together, leaving along the same path. The transform origin stays at the
+   trigger (the popups' --transform-origin). */
+@keyframes materialize-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+    filter: blur(4px);
+  }
+}
+@keyframes materialize-out {
+  to {
+    opacity: 0;
+    scale: 0.96;
+    filter: blur(4px);
+  }
+}
+@keyframes materialize-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes materialize-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@utility materialize {
+  &[data-open] {
+    animation: materialize-in var(--duration-materialize) var(--ease-out);
+  }
+  &[data-closed] {
+    animation: materialize-out var(--duration-materialize) var(--ease-out) forwards;
+  }
+  /* Reduced motion: a plain cross-fade, no scale and no blur. Layered
+     !important outranks the global reduced-motion reset below. */
+  @media (prefers-reduced-motion: reduce) {
+    &[data-open] {
+      animation: materialize-fade-in 120ms var(--ease-out) !important;
+    }
+    &[data-closed] {
+      animation: materialize-fade-out 120ms var(--ease-out) forwards !important;
+    }
+  }
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -190,8 +541,10 @@
     scroll-behavior: auto !important;
     }
   [data-slot="dialog-popup"],
+  [data-slot="dialog-content"],
   [data-slot="sheet-content"],
   [data-slot="dropdown-menu-content"],
+  [data-slot="combobox-content"],
   [data-slot="select-content"],
   [data-slot="tooltip-content"] {
     transition-property: opacity !important;

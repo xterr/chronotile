@@ -25,10 +25,14 @@ function DeltaChip({ delta }: { delta: number }) {
     <span
       className={cn(
         "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs font-medium tabular-nums",
-        up ? "bg-destructive/10 text-destructive" : "bg-primary/10 text-primary"
+        up ? "bg-destructive/10 text-destructive" : "bg-success/10 text-success"
       )}
     >
-      {up ? <ArrowUpRight className="size-3" /> : <ArrowDownRight className="size-3" />}
+      {up ? (
+        <ArrowUpRight className="size-3" />
+      ) : (
+        <ArrowDownRight className="size-3" />
+      )}
       {Math.abs(delta * 100).toFixed(0)}%
     </span>
   )
@@ -47,16 +51,14 @@ export function StatCard({
   return (
     <Card className={cn("gap-1 py-4", isPrimary && "py-5", className)}>
       <CardHeader className={cn("px-4", isPrimary && "px-5")}>
-        <CardDescription>{label}</CardDescription>
+        <CardDescription className="font-medium">{label}</CardDescription>
         {value === null ? (
           <Skeleton className={isPrimary ? "h-10 w-40" : "h-8 w-24"} />
         ) : (
           <CardTitle
             className={cn(
-              "tabular-nums",
-              isPrimary
-                ? "text-4xl leading-10 tracking-display"
-                : "text-2xl tracking-figure"
+              "cursor-auto tabular-nums select-text",
+              isPrimary ? "text-4xl" : "text-2xl"
             )}
           >
             {value}

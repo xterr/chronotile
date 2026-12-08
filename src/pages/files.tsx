@@ -112,7 +112,7 @@ export function FilesPage() {
                   <div className="flex items-center justify-end gap-2">
                     <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
                       <div
-                        className="h-full rounded-full bg-primary"
+                        className="h-full rounded-full bg-brand"
                         style={{
                           width: `${Math.max(2, (file.touches / busiest) * 100).toFixed(1)}%`,
                         }}

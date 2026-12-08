@@ -13,10 +13,10 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 function intensityClass(value: number, max: number): string {
   if (value <= 0 || max <= 0) return "bg-muted"
   const ratio = value / max
-  if (ratio < 0.25) return "bg-primary/25"
-  if (ratio < 0.5) return "bg-primary/45"
-  if (ratio < 0.75) return "bg-primary/70"
-  return "bg-primary"
+  if (ratio < 0.25) return "bg-brand/25"
+  if (ratio < 0.5) return "bg-brand/45"
+  if (ratio < 0.75) return "bg-brand/70"
+  return "bg-brand"
 }
 
 export function PunchCard({ cells }: { cells: HourlyCell[] }) {
@@ -40,7 +40,7 @@ export function PunchCard({ cells }: { cells: HourlyCell[] }) {
                 <TooltipTrigger
                   render={
                     <div
-                      className={`h-4 flex-1 rounded-xs transition-transform duration-75 hover:z-10 hover:scale-y-150 hover:scale-x-125 hover:ring-1 hover:ring-foreground/40 ${intensityClass(count, max)}`}
+                      className={`h-4 flex-1 rounded-xs transition-transform duration-75 hover:z-10 hover:scale-x-125 hover:scale-y-150 hover:ring-1 hover:ring-foreground/40 ${intensityClass(count, max)}`}
                     />
                   }
                 />

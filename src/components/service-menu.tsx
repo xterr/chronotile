@@ -36,7 +36,10 @@ function oldestSync(services: Service[]): number | null {
   let oldest: number | null = null
   for (const service of services) {
     if (service.lastSynced === null) return null
-    oldest = oldest === null ? service.lastSynced : Math.min(oldest, service.lastSynced)
+    oldest =
+      oldest === null
+        ? service.lastSynced
+        : Math.min(oldest, service.lastSynced)
   }
   return oldest
 }
@@ -62,7 +65,9 @@ export function ServiceMenu() {
   } = useDashboard()
   const loading = useGlobalLoading()
 
-  const active = services.filter((service) => activeServices.includes(service.key))
+  const active = services.filter((service) =>
+    activeServices.includes(service.key)
+  )
   const single = active.length === 1 ? active[0] : null
   const syncing = active.filter((service) => service.syncing)
   const busy = loading || syncing.length > 0
@@ -75,7 +80,9 @@ export function ServiceMenu() {
         : (single?.name ?? `${active.length} services`)
 
   const synced = oldestSync(active)
-  const lastSynced = synced ? `Last synced ${formatRelativeTime(synced)}` : "Not synced yet"
+  const lastSynced = synced
+    ? `Last synced ${formatRelativeTime(synced)}`
+    : "Not synced yet"
 
   return (
     <>
@@ -135,14 +142,18 @@ export function ServiceMenu() {
           <TooltipTrigger
             render={
               <Button
-                variant="outline"
+                variant="ghost"
                 size="icon-sm"
                 className="rounded-r-none"
                 aria-label="Sync now"
                 disabled={busy}
                 onClick={() => void refreshData()}
               >
-                {busy ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
+                {busy ? (
+                  <LoaderCircle className="animate-spin" />
+                ) : (
+                  <RefreshCw />
+                )}
               </Button>
             }
           />
@@ -152,9 +163,9 @@ export function ServiceMenu() {
           <DropdownMenuTrigger
             render={
               <Button
-                variant="outline"
+                variant="ghost"
                 size="icon-sm"
-                className="-ml-px w-5 rounded-l-none [&_svg]:size-3"
+                className="w-4 rounded-l-none [&_svg]:size-3"
                 aria-label="Sync options"
                 disabled={busy}
               >

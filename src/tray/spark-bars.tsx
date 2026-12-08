@@ -37,7 +37,7 @@ export function SparkBars({ values, current, className }: SparkBarsProps) {
             className={cn(
               "transition-[y,height] duration-250 ease-out",
               index === current
-                ? "fill-primary dark:fill-chart-1"
+                ? "fill-brand"
                 : index < current
                   ? "fill-foreground/25"
                   : "fill-foreground/8"

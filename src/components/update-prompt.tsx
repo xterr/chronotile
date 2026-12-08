@@ -123,7 +123,11 @@ export function UpdatePrompt() {
               </div>
             )}
 
-            {error && <p className="text-xs text-destructive">{error}</p>}
+            {error && (
+              <p className="cursor-auto text-xs text-destructive select-text">
+                {error}
+              </p>
+            )}
 
             <DialogFooter>
               {phase === "installed" ? (
@@ -163,7 +167,7 @@ export function UpdatePrompt() {
                   "Could not check for updates"
                 ) : (
                   <>
-                    <CheckCircle2 className="size-4 text-primary" />
+                    <CheckCircle2 className="size-4 text-success" />
                     You're up to date
                   </>
                 )}

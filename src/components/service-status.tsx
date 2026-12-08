@@ -15,14 +15,14 @@ const LABELS: Record<ServiceStatus, string> = {
 }
 
 const DOT_TONES: Record<ServiceStatus, string> = {
-  online: "bg-primary",
+  online: "bg-success",
   offline: "bg-muted-foreground/40",
   unauthorized: "bg-warning",
   incompatible: "bg-warning",
 }
 
 const BADGE_TONES: Record<ServiceStatus, string> = {
-  online: "bg-primary/10 text-primary",
+  online: "bg-success/10 text-success dark:bg-success/12",
   offline: "bg-muted text-muted-foreground",
   unauthorized: "bg-warning/15 text-warning",
   incompatible: "bg-warning/15 text-warning",
@@ -79,10 +79,7 @@ export function ServiceStatusBadge({ service }: { service: Service }) {
           <Badge className={cn("gap-1.5", BADGE_TONES[service.status])}>
             <span
               aria-hidden
-              className={cn(
-                "size-1.5 rounded-full",
-                DOT_TONES[service.status]
-              )}
+              className={cn("size-1.5 rounded-full", DOT_TONES[service.status])}
             />
             {LABELS[service.status]}
           </Badge>

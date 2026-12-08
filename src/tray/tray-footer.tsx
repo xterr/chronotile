@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils"
 
 /* Mirrors the dashboard's ServiceStatusDot tones and labels. */
 const STATUS: Record<ServiceStatus, { label: string; tone: string }> = {
-  online: { label: "Online", tone: "bg-primary dark:bg-chart-1" },
+  online: { label: "Online", tone: "bg-success" },
   offline: { label: "Offline", tone: "bg-muted-foreground/40" },
   unauthorized: { label: "Unauthorized", tone: "bg-warning" },
   incompatible: { label: "Incompatible", tone: "bg-warning" },
@@ -37,7 +37,7 @@ export function TrayFooter({ services, onOpenApp }: TrayFooterProps) {
         ))}
       </ul>
       {services.length > 0 && (
-        <span className="truncate text-2xs tracking-micro text-muted-foreground">
+        <span className="truncate text-xs tracking-micro text-muted-foreground">
           {summary}
         </span>
       )}
@@ -45,7 +45,7 @@ export function TrayFooter({ services, onOpenApp }: TrayFooterProps) {
         variant="ghost"
         size="sm"
         onClick={onOpenApp}
-        className="ml-auto bg-foreground/5 hover:bg-foreground/10 dark:hover:bg-foreground/10"
+        className="ml-auto gap-1 bg-foreground/5 text-[0.8rem] tracking-normal text-foreground hover:bg-foreground/10 active:bg-foreground/10 dark:hover:bg-foreground/10 [&_svg]:[stroke-width:2]"
       >
         Open Chronotile
         <ArrowUpRight data-icon="inline-end" />
