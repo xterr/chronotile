@@ -1,6 +1,7 @@
 //! Live updates: one event stream per service (reconnecting with backoff)
 //! feeding the debounced dirty-session queue.
 
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -96,41 +97,94 @@ pub(super) async fn dirty_loop(
             },
             () = tokio::time::sleep_until(deadline.unwrap_or_else(|| Instant::now() + IDLE)), if deadline.is_some() => {
                 let due = queue.take_due(Instant::now());
-                if let Err(err) = sync_dirty(&engine, &worker, due).await {
-                    log::warn!("live sync of {} failed: {err}", worker.def.name);
+                let failed = sync_dirty(&engine, &worker, due).await;
+                let now = Instant::now();
+                for id in failed {
+                    queue.retry(id, now);
                 }
             }
         }
     }
 }
 
-async fn sync_dirty(engine: &Engine, worker: &Worker, ids: Vec<String>) -> AppResult<()> {
+/// Syncs each session in turn; a failure does not stop the rest. Failures
+/// are logged by kind only (the error text can quote the API) and returned,
+/// so those sessions stay dirty.
+async fn sync_each<F, Fut>(ids: Vec<String>, mut sync: F) -> Vec<String>
+where
+    F: FnMut(String) -> Fut,
+    Fut: Future<Output = AppResult<()>>,
+{
+    let mut failed = Vec::new();
+    for id in ids {
+        if let Err(err) = sync(id.clone()).await {
+            log::warn!("live sync of a session failed ({})", err.kind());
+            failed.push(id);
+        }
+    }
+    failed
+}
+
+/// Re-syncs the given sessions; returns the ones to retry later.
+async fn sync_dirty(engine: &Engine, worker: &Worker, ids: Vec<String>) -> Vec<String> {
     if ids.is_empty() {
-        return Ok(());
+        return ids;
     }
     let _guard = worker.lock.lock().await;
     let Some(client) = engine.check_health(&worker.def).await else {
-        return Ok(());
+        // Reconnecting runs an incremental sync, which picks these up.
+        return Vec::new();
     };
     let cache = engine.cache.clone();
     let key = worker.def.key.clone();
-    let (service_id, limits) = blocking(move || {
+    let setup = blocking(move || {
         let conn = cache.connect()?;
         let id = cache::service_id(&conn, &key)?;
         Ok((id, cache::context_limits(&conn, id)?))
     })
-    .await?;
-    for id in ids {
-        let result = match client.session(&id).await? {
-            Some(session) => {
-                sync_session(&client, &engine.cache, (service_id, &limits), session).await
-            }
-            None => delete_session(&engine.cache, service_id, id).await,
-        };
-        if let Err(err) = result {
-            log::warn!("live sync of a session failed: {err}");
+    .await;
+    let (service_id, limits) = match setup {
+        Ok(setup) => setup,
+        Err(err) => {
+            log::warn!("live sync of {} failed ({})", worker.def.name, err.kind());
+            return ids;
         }
-    }
+    };
+    let (client, cache, limits) = (&client, &engine.cache, &limits);
+    let failed = sync_each(ids, |id| async move {
+        match client.session(&id).await? {
+            Some(session) => sync_session(client, cache, (service_id, limits), session).await,
+            None => delete_session(cache, service_id, id).await,
+        }
+    })
+    .await;
     engine.signals.data_changed();
-    Ok(())
+    failed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::AppError;
+
+    #[tokio::test]
+    async fn one_failed_session_does_not_abandon_the_batch() {
+        // Given a batch whose second session fails to sync
+        let ids: Vec<String> = ["a", "b", "c"].map(String::from).into();
+        let mut attempted = Vec::new();
+        // When the batch is synced
+        let failed = sync_each(ids, |id| {
+            attempted.push(id.clone());
+            async move {
+                match id.as_str() {
+                    "b" => Err(AppError::Invalid("boom".into())),
+                    _ => Ok(()),
+                }
+            }
+        })
+        .await;
+        // Then the later session still syncs and only the failure stays dirty
+        assert_eq!(attempted, ["a", "b", "c"]);
+        assert_eq!(failed, ["b"]);
+    }
 }

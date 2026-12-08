@@ -7,7 +7,7 @@ use super::Folder;
 use crate::api::message::{Assistant, ToolCall, ToolStatus};
 use crate::api::types::Tokens;
 use crate::hist::{fill_bucket, log_bucket};
-use crate::sync::facts::{input_hash, FileAgg, Metric};
+use crate::sync::facts::{input_hash, variant_key, FileAgg, Metric};
 
 const TPS_MIN_OUTPUT: i64 = 100;
 
@@ -17,28 +17,37 @@ fn string_field<'a>(input: &'a Value, keys: &[&str]) -> Option<&'a str> {
 }
 
 impl Folder<'_> {
+    /// Throughput and latency are sampled per model variant and per agent.
     pub(super) fn timings(&mut self, hour: i64, message: &Assistant, tokens: Tokens) {
-        let model_key = format!("{}/{}", message.model.provider_id, message.model.id);
+        let model = &message.model;
+        let variant = variant_key(
+            &model.provider_id,
+            &model.id,
+            model.variant.as_deref().unwrap_or_default(),
+        );
+        let agent = message.agent.as_str();
         let time = message.time;
         if let (Some(first), Some(done)) = (time.first_token, time.completed) {
             let streaming_ms = done - first;
             let tool_turn = message.finish.as_deref() == Some("tool-calls");
             if tokens.output >= TPS_MIN_OUTPUT && !tool_turn && streaming_ms > 0 {
                 let tps = tokens.output as f64 / (streaming_ms as f64 / 1000.0);
-                self.hist(hour, Metric::Tps, &model_key, log_bucket(tps));
+                let bucket = log_bucket(tps);
+                self.hist(hour, Metric::Tps, &variant, bucket);
+                self.hist(hour, Metric::AgentTps, agent, bucket);
             }
         }
         if let Some(first) = time.first_token {
-            self.hist(
-                hour,
-                Metric::Ttft,
-                &model_key,
-                log_bucket((first - time.created) as f64),
-            );
+            let bucket = log_bucket((first - time.created) as f64);
+            self.hist(hour, Metric::Ttft, &variant, bucket);
+            self.hist(hour, Metric::AgentTtft, agent, bucket);
         }
-        let limit_key = (message.model.provider_id.clone(), message.model.id.clone());
+        let model_key = format!("{}/{}", model.provider_id, model.id);
+        let limit_key = (model.provider_id.clone(), model.id.clone());
         let prompt = tokens.input + tokens.cache.read + tokens.cache.write;
         if let Some(&context) = self.limits.get(&limit_key).filter(|context| **context > 0) {
+            // A step that reports no prompt tokens (it failed before the
+            // request) was never measured; a 0 % sample would skew the fill.
             if prompt > 0 {
                 let fill = prompt as f64 / context as f64;
                 self.hist(hour, Metric::CtxFill, &model_key, fill_bucket(fill));
@@ -77,7 +86,7 @@ impl Folder<'_> {
         *self
             .facts
             .repeats
-            .entry((name.to_string(), input_hash(input)))
+            .entry((hour, name.to_string(), input_hash(input)))
             .or_default() += 1;
         let counter: Option<fn(&mut FileAgg) -> &mut i64> = match name {
             "read" => Some(|file| &mut file.reads),

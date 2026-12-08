@@ -11,6 +11,8 @@ mod run;
 mod services;
 #[cfg(test)]
 mod smoke_tests;
+#[cfg(test)]
+mod verify_tests;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};

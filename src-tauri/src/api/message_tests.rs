@@ -29,3 +29,19 @@ fn malformed_known_message_is_skipped_not_fatal() {
     let message = Message::parse(json!({"type": "assistant", "content": "not-a-list"}));
     assert!(matches!(message, Message::Other));
 }
+
+#[test]
+fn costs_parse_to_the_exact_double_the_api_sent() {
+    // Given a cost whose shortest JSON form needs 17 significant digits
+    let raw = r#"{"type": "assistant", "id": "m1", "cost": 0.09843339999999999}"#;
+    // When it is parsed from text, as the HTTP client does
+    let message = Message::parse(serde_json::from_str(raw).expect("json"));
+    // Then it is the correctly rounded double, not one ULP away
+    let Message::Assistant(assistant) = message else {
+        panic!("expected an assistant message");
+    };
+    assert_eq!(
+        assistant.cost.map(f64::to_bits),
+        Some(0.098_433_399_999_999_99_f64.to_bits())
+    );
+}

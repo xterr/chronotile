@@ -220,4 +220,6 @@ impl<'a> Folder<'a> {
 
 mod measure;
 #[cfg(test)]
+mod measure_tests;
+#[cfg(test)]
 mod tests;

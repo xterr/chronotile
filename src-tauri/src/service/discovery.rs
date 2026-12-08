@@ -1,5 +1,7 @@
-//! Where OpenCode services register themselves: the default state dir and
-//! one state dir per ocp profile.
+//! Where OpenCode services register themselves: the default state dir
+//! (`~/.local/state`, plus `$XDG_STATE_HOME` when that is elsewhere) and one
+//! state dir per ocp profile (under `~/.config/ocp`, plus `$XDG_CONFIG_HOME/ocp`
+//! when that is elsewhere). Two spellings of one file are listed once.
 //!
 //! Windows uses the same `~/.local/state` layout; this is unverified on a
 //! real Windows machine.
@@ -9,11 +11,19 @@ use std::path::{Path, PathBuf};
 const REGISTRATION: [&str; 2] = ["opencode", "service.json"];
 const PROFILE_STATE: [&str; 2] = ["data", "state"];
 pub const DEFAULT_NAME: &str = "default";
+/// `$XDG_STATE_HOME`'s registration when it is neither the default nor a profile.
+pub const XDG_DEFAULT_NAME: &str = "default (XDG_STATE_HOME)";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Roots {
+    /// `~/.local/state/opencode/service.json`.
     pub default_file: PathBuf,
+    /// `$XDG_STATE_HOME/opencode/service.json`, when that is another file.
+    pub xdg_file: Option<PathBuf>,
+    /// `~/.config/ocp/profiles`.
     pub profiles_dir: PathBuf,
+    /// `$XDG_CONFIG_HOME/ocp/profiles`, when that is another directory.
+    pub xdg_profiles_dir: Option<PathBuf>,
 }
 
 /// An auto-discovered registration file and its display name.
@@ -34,16 +44,64 @@ fn registration_in(state_dir: &Path) -> PathBuf {
         .fold(state_dir.to_path_buf(), |path, part| path.join(part))
 }
 
+fn profile_file_in(profiles_dir: &Path, profile: &str) -> PathBuf {
+    let state = PROFILE_STATE
+        .iter()
+        .fold(profiles_dir.join(profile), |path, part| path.join(part));
+    registration_in(&state)
+}
+
+/// The path with symlinks resolved as far as it exists, so two spellings of
+/// one file compare equal even before the file is created.
+fn canonical(path: &Path) -> PathBuf {
+    let mut missing = Vec::new();
+    let mut existing = path;
+    loop {
+        if let Ok(real) = std::fs::canonicalize(existing) {
+            return missing.iter().rev().fold(real, |acc, part| acc.join(part));
+        }
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name);
+                existing = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    a == b || canonical(a) == canonical(b)
+}
+
+/// Profile names (sub-directories) of one ocp profiles dir.
+fn profile_names(profiles_dir: &Path) -> Vec<String> {
+    std::fs::read_dir(profiles_dir)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+                .filter_map(|entry| entry.file_name().into_string().ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 impl Roots {
-    /// `$XDG_STATE_HOME/opencode/service.json` (else `~/.local/state/...`) and
-    /// `$XDG_CONFIG_HOME/ocp/profiles` (else `~/.config/ocp/profiles`).
     pub fn new(home: &Path, xdg_state: Option<&Path>, xdg_config: Option<&Path>) -> Self {
-        let state = absolute(xdg_state)
-            .map_or_else(|| home.join(".local").join("state"), Path::to_path_buf);
-        let config = absolute(xdg_config).map_or_else(|| home.join(".config"), Path::to_path_buf);
+        let default_file = registration_in(&home.join(".local").join("state"));
+        let profiles_dir = home.join(".config").join("ocp").join("profiles");
+        let xdg_file = absolute(xdg_state)
+            .map(registration_in)
+            .filter(|file| !same_path(file, &default_file));
+        let xdg_profiles_dir = absolute(xdg_config)
+            .map(|config| config.join("ocp").join("profiles"))
+            .filter(|dir| !same_path(dir, &profiles_dir));
         Self {
-            default_file: registration_in(&state),
-            profiles_dir: config.join("ocp").join("profiles"),
+            default_file,
+            xdg_file,
+            profiles_dir,
+            xdg_profiles_dir,
         }
     }
 
@@ -54,59 +112,84 @@ impl Roots {
         Some(Self::new(&home, state.as_deref(), config.as_deref()))
     }
 
-    pub fn profile_file(&self, profile: &str) -> PathBuf {
-        let state = PROFILE_STATE
-            .iter()
-            .fold(self.profiles_dir.join(profile), |path, part| {
-                path.join(part)
-            });
-        registration_in(&state)
+    /// The ocp profiles dirs, `$XDG_CONFIG_HOME`'s first.
+    fn profile_dirs(&self) -> impl Iterator<Item = &Path> {
+        self.xdg_profiles_dir
+            .as_deref()
+            .into_iter()
+            .chain(std::iter::once(self.profiles_dir.as_path()))
     }
 
-    /// Every place a service may register, default first, then profiles by
-    /// name. Whether a file exists is decided by the caller.
+    /// The profile's registration file: the first that exists, else the one
+    /// in the first profiles dir.
+    #[cfg(test)]
+    pub fn profile_file(&self, profile: &str) -> PathBuf {
+        let preferred = self
+            .xdg_profiles_dir
+            .as_deref()
+            .unwrap_or(&self.profiles_dir);
+        self.profile_dirs()
+            .map(|dir| profile_file_in(dir, profile))
+            .find(|path| path.is_file())
+            .unwrap_or_else(|| profile_file_in(preferred, profile))
+    }
+
+    /// Every place a service may register: the default first, then profiles
+    /// by name, then `$XDG_STATE_HOME`'s file. A file reachable two ways (for
+    /// example `$XDG_STATE_HOME` inside a profile) is listed once. Whether a
+    /// file exists is decided by the caller.
     pub fn candidates(&self) -> Vec<Candidate> {
-        let mut profiles: Vec<String> = std::fs::read_dir(&self.profiles_dir)
-            .map(|entries| {
-                entries
-                    .filter_map(Result::ok)
-                    .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-                    .filter_map(|entry| entry.file_name().into_string().ok())
-                    .collect()
+        let mut profiles: Vec<(String, PathBuf)> = self
+            .profile_dirs()
+            .flat_map(|dir| {
+                profile_names(dir)
+                    .into_iter()
+                    .map(move |name| (name.clone(), profile_file_in(dir, &name)))
             })
-            .unwrap_or_default();
-        profiles.sort();
-        let mut found = vec![Candidate {
-            name: self.display_name(&self.default_file),
-            path: self.default_file.clone(),
-        }];
-        for profile in profiles {
-            let path = self.profile_file(&profile);
-            // $XDG_STATE_HOME may itself point into a profile.
-            if found.iter().all(|candidate| candidate.path != path) {
-                found.push(Candidate {
-                    path,
-                    name: profile,
-                });
+            .collect();
+        // Stable: a name in both profiles dirs keeps `$XDG_CONFIG_HOME`'s first.
+        profiles.sort_by(|a, b| a.0.cmp(&b.0));
+        let paths = std::iter::once(self.default_file.clone())
+            .chain(profiles.into_iter().map(|(_, path)| path))
+            .chain(self.xdg_file.clone());
+        let mut seen: Vec<PathBuf> = Vec::new();
+        let mut found = Vec::new();
+        for path in paths {
+            let real = canonical(&path);
+            if seen.contains(&real) {
+                continue;
             }
+            seen.push(real);
+            found.push(Candidate {
+                name: self.display_name(&path),
+                path,
+            });
         }
         found
     }
 
-    /// The ocp profile name, `default`, or else the file's parent directory.
-    /// A profile wins over `default` when `$XDG_STATE_HOME` points into one.
+    /// The ocp profile name, `default`, the `$XDG_STATE_HOME` default, or else
+    /// the file's parent directory. A profile wins when `$XDG_STATE_HOME`
+    /// points into one.
     pub fn display_name(&self, path: &Path) -> String {
-        let profile = path
-            .strip_prefix(&self.profiles_dir)
-            .ok()
-            .and_then(|rest| rest.components().next())
-            .and_then(|first| first.as_os_str().to_str())
-            .filter(|name| self.profile_file(name) == path);
+        let real = canonical(path);
+        let profile = self.profile_dirs().find_map(|dir| {
+            let rest = real.strip_prefix(canonical(dir)).ok()?;
+            let name = rest.components().next()?.as_os_str().to_str()?;
+            (canonical(&profile_file_in(dir, name)) == real).then(|| name.to_string())
+        });
         if let Some(name) = profile {
-            return name.to_string();
+            return name;
         }
-        if path == self.default_file {
+        if real == canonical(&self.default_file) {
             return DEFAULT_NAME.to_string();
+        }
+        if self
+            .xdg_file
+            .as_deref()
+            .is_some_and(|xdg| canonical(xdg) == real)
+        {
+            return XDG_DEFAULT_NAME.to_string();
         }
         path.parent().and_then(Path::file_name).map_or_else(
             || path.display().to_string(),
@@ -116,73 +199,5 @@ impl Roots {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn home() -> PathBuf {
-        PathBuf::from("/home/u")
-    }
-
-    #[test]
-    fn paths_default_to_home_when_xdg_is_unset() {
-        let roots = Roots::new(&home(), None, None);
-        assert_eq!(
-            roots.default_file,
-            PathBuf::from("/home/u/.local/state/opencode/service.json")
-        );
-        assert_eq!(
-            roots.profile_file("work"),
-            PathBuf::from("/home/u/.config/ocp/profiles/work/data/state/opencode/service.json")
-        );
-    }
-
-    #[test]
-    fn xdg_dirs_are_respected_when_absolute() {
-        let roots = Roots::new(&home(), Some(Path::new("/xs")), Some(Path::new("/xc")));
-        assert_eq!(
-            roots.default_file,
-            PathBuf::from("/xs/opencode/service.json")
-        );
-        assert_eq!(roots.profiles_dir, PathBuf::from("/xc/ocp/profiles"));
-    }
-
-    #[test]
-    fn relative_xdg_dirs_are_ignored() {
-        let roots = Roots::new(&home(), Some(Path::new("rel")), Some(Path::new("")));
-        assert_eq!(roots, Roots::new(&home(), None, None));
-    }
-
-    #[test]
-    fn display_names_follow_the_registration_location() {
-        let roots = Roots::new(&home(), None, None);
-        assert_eq!(roots.display_name(&roots.default_file), "default");
-        assert_eq!(
-            roots.display_name(&roots.profile_file("personal")),
-            "personal"
-        );
-        assert_eq!(
-            roots.display_name(Path::new("/srv/box/service.json")),
-            "box"
-        );
-    }
-
-    #[test]
-    fn state_home_inside_a_profile_is_named_after_the_profile() {
-        let inside = Path::new("/home/u/.config/ocp/profiles/work/data/state");
-        let roots = Roots::new(&home(), Some(inside), None);
-        assert_eq!(roots.display_name(&roots.default_file), "work");
-    }
-
-    #[test]
-    fn candidates_list_default_then_profiles_sorted() {
-        let base =
-            std::env::temp_dir().join(format!("chronotile-discovery-{}", std::process::id()));
-        let roots = Roots::new(&base, None, None);
-        for profile in ["zeta", "alpha"] {
-            std::fs::create_dir_all(roots.profiles_dir.join(profile)).expect("create profile dir");
-        }
-        let names: Vec<String> = roots.candidates().into_iter().map(|c| c.name).collect();
-        std::fs::remove_dir_all(&base).expect("clean up");
-        assert_eq!(names, ["default", "alpha", "zeta"]);
-    }
-}
+#[path = "discovery_tests.rs"]
+mod tests;

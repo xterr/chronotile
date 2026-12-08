@@ -27,6 +27,21 @@ impl serde::Serialize for AppError {
     }
 }
 
+impl AppError {
+    /// A content-free category for logs (the `Display` text can quote input).
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Db(_) => "cache database",
+            Self::Io(_) => "file",
+            Self::Json(_) => "json",
+            Self::Api(err) => err.kind(),
+            Self::UnknownService(_) => "unknown service",
+            Self::Invalid(_) => "invalid input",
+            Self::Task(_) => "background task",
+        }
+    }
+}
+
 pub type AppResult<T> = Result<T, AppError>;
 
 /// Runs blocking work (SQLite, file IO) off the async runtime.

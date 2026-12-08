@@ -18,10 +18,14 @@ pub const fn floor_hour(ts: i64) -> i64 {
 /// Context window per `(provider, model)`.
 pub type ContextLimits = HashMap<(String, String), i64>;
 
+/// Histogram metrics. `Tps`/`Ttft` are keyed by `variant_key`, the agent
+/// variants by agent id, `ToolMs` by tool and `CtxFill` by `provider/model`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Metric {
     Tps,
     Ttft,
+    AgentTps,
+    AgentTtft,
     ToolMs,
     CtxFill,
 }
@@ -31,10 +35,19 @@ impl Metric {
         match self {
             Self::Tps => "tps",
             Self::Ttft => "ttft",
+            Self::AgentTps => "agent_tps",
+            Self::AgentTtft => "agent_ttft",
             Self::ToolMs => "tool_ms",
             Self::CtxFill => "ctx_fill",
         }
     }
+}
+
+/// Histogram key of one model variant (`""` when it has none). A JSON array,
+/// so ids that contain separators cannot collide; a model's percentile merges
+/// the histograms of its variants.
+pub fn variant_key(provider: &str, model: &str, variant: &str) -> String {
+    serde_json::json!([provider, model, variant]).to_string()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -94,7 +107,8 @@ pub struct SessionFacts {
     pub files: BTreeMap<(String, i64), FileAgg>,
     pub events: BTreeMap<(i64, String), i64>,
     pub errors: BTreeMap<ErrorKey, i64>,
-    pub repeats: BTreeMap<(String, i64), i64>,
+    /// `(hour, tool, input_hash)` -> identical calls.
+    pub repeats: BTreeMap<(i64, String, i64), i64>,
     pub hist: BTreeMap<HistKey, i64>,
 }
 

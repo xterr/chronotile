@@ -58,16 +58,15 @@ pub struct RedundancyStat {
 
 /// A call repeated three or more times with identical input inside one
 /// session is the signal for an agent stuck in a loop; only the calls beyond
-/// the first count as waste. Repeats are per session, so the range selects
-/// the sessions that called tools inside it.
+/// the first count as waste. Only calls made inside the range are counted.
 pub fn redundancy(conn: &Connection, scope: &Scope) -> rusqlite::Result<Vec<RedundancyStat>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT r.tool, SUM(r.calls), SUM(CASE WHEN r.calls >= 3 THEN r.calls - 1 ELSE 0 END), \
-         COUNT(DISTINCT CASE WHEN r.calls >= 3 THEN r.service_id || ':' || r.session_id END) \
-         FROM repeats r WHERE EXISTS (SELECT 1 FROM tools x WHERE x.service_id = r.service_id \
-         AND x.session_id = r.session_id AND x.tool = r.tool AND {SCOPE}) \
-         GROUP BY r.tool HAVING SUM(CASE WHEN r.calls >= 3 THEN r.calls - 1 ELSE 0 END) > 0 \
-         ORDER BY 3 DESC LIMIT 50"
+        "SELECT r.tool, SUM(r.n), SUM(CASE WHEN r.n >= 3 THEN r.n - 1 ELSE 0 END), \
+         COUNT(DISTINCT CASE WHEN r.n >= 3 THEN r.service_id || ':' || r.session_id END) \
+         FROM (SELECT x.service_id, x.session_id, x.tool, SUM(x.calls) AS n FROM repeats x \
+         WHERE {SCOPE} GROUP BY x.service_id, x.session_id, x.tool, x.input_hash) r \
+         GROUP BY r.tool HAVING SUM(CASE WHEN r.n >= 3 THEN r.n - 1 ELSE 0 END) > 0 \
+         ORDER BY 3 DESC, 1 LIMIT 50"
     ))?;
     let rows = stmt.query_map(scope.params(), |row| {
         Ok(RedundancyStat {
@@ -115,5 +114,43 @@ mod tests {
         assert_eq!((tools[0].calls, tools[0].total_duration_ms), (4, 40));
         let p50 = tools[0].p50_duration_ms.expect("p50");
         assert!((p50 - 10.0).abs() / 10.0 < 0.025);
+    }
+
+    /// Two identical `ls` calls in each of two consecutive hours of one session.
+    fn split_session() -> (rusqlite::Connection, i64, i64) {
+        let hour = 3_600_000;
+        let call = json!({"type": "tool", "id": "t", "name": "bash",
+                          "state": {"status": "completed", "input": {"command": "ls"}},
+                          "time": {"created": 1}});
+        let step = |created: i64| {
+            json!({"type": "assistant", "id": "a", "agent": "b", "model": {"id": "m", "providerID": "p"},
+                   "time": {"created": created, "completed": created + 1},
+                   "content": [call.clone(), call.clone()]})
+        };
+        let (conn, svc) = cache_with(&[("s", None, json!([step(hour), step(2 * hour)]))]);
+        (conn, svc, hour)
+    }
+
+    #[test]
+    fn repeats_outside_the_range_do_not_count() {
+        // Given 2 identical calls at hour 1 and 2 more at hour 2
+        let (conn, svc, hour) = split_session();
+        // When only hour 2 is in range
+        let scope = Scope::new(&[svc], Some(2 * hour), Some(3 * hour), None);
+        // Then the 2 in-range calls are below the repeat threshold
+        assert_eq!(redundancy(&conn, &scope).expect("redundancy"), []);
+    }
+
+    #[test]
+    fn repeats_inside_the_range_add_up_across_hours() {
+        let (conn, svc, hour) = split_session();
+        let scope = Scope::new(&[svc], Some(hour), Some(3 * hour), None);
+        let expected = RedundancyStat {
+            tool: "bash".into(),
+            calls: 4,
+            repeated_calls: 3,
+            sessions: 1,
+        };
+        assert_eq!(redundancy(&conn, &scope).expect("redundancy"), [expected]);
     }
 }

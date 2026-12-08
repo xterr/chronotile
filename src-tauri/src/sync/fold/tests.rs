@@ -1,12 +1,11 @@
 use serde_json::{json, Value};
 
 use super::*;
-use crate::hist::log_bucket;
 use crate::sync::facts::{FileAgg, ToolAgg, HOUR_MS};
 
-const H: i64 = 1_800_000_000_000 - 1_800_000_000_000 % HOUR_MS;
+pub(super) const H: i64 = 1_800_000_000_000 - 1_800_000_000_000 % HOUR_MS;
 
-fn fold_with(is_root: bool, limits: &ContextLimits, messages: Value) -> SessionFacts {
+pub(super) fn fold_with(is_root: bool, limits: &ContextLimits, messages: Value) -> SessionFacts {
     let mut folder = Folder::new(is_root, limits);
     for item in messages.as_array().cloned().unwrap_or_default() {
         folder.push(&Message::parse(item));
@@ -14,11 +13,11 @@ fn fold_with(is_root: bool, limits: &ContextLimits, messages: Value) -> SessionF
     folder.finish()
 }
 
-fn fold(is_root: bool, messages: Value) -> SessionFacts {
+pub(super) fn fold(is_root: bool, messages: Value) -> SessionFacts {
     fold_with(is_root, &ContextLimits::new(), messages)
 }
 
-fn assistant(extra: Value) -> Value {
+pub(super) fn assistant(extra: Value) -> Value {
     let mut base = json!({
         "type": "assistant", "id": "m", "agent": "build",
         "model": {"id": "m1", "providerID": "p1", "variant": "high"},
@@ -41,7 +40,7 @@ fn tool(name: &str, status: &str, input: Value, time: Value) -> Value {
            "time": time})
 }
 
-fn usage_key(agent: &str) -> UsageKey {
+pub(super) fn usage_key(agent: &str) -> UsageKey {
     UsageKey {
         hour: H,
         provider: "p1".into(),
@@ -227,47 +226,6 @@ fn idle_records_the_turn_outcome_and_error() {
     assert!(facts
         .errors
         .contains_key(&(H, "turn", "boom".to_string(), "bad".to_string())));
-}
-
-#[test]
-fn timing_histograms_follow_the_sampling_rules() {
-    let limits = ContextLimits::from([(("p1".to_string(), "m1".to_string()), 1_000)]);
-    let facts = fold_with(
-        true,
-        &limits,
-        json!([
-            assistant(
-                json!({"finish": "stop", "time": {"created": H, "firstToken": H + 500, "completed": H + 2_500},
-                         "tokens": {"input": 100, "output": 200, "reasoning": 0, "cache": {"read": 300, "write": 100}}})
-            ),
-            assistant(
-                json!({"finish": "tool-calls", "time": {"created": H, "firstToken": H + 100, "completed": H + 900}})
-            ),
-        ]),
-    );
-    let count = |metric: Metric| -> i64 {
-        facts
-            .hist
-            .iter()
-            .filter(|(key, _)| key.1 == metric)
-            .map(|(_, n)| n)
-            .sum()
-    };
-    // Only the first message streamed >= 100 tokens without ending in tool calls.
-    assert_eq!((count(Metric::Tps), count(Metric::Ttft)), (1, 2));
-    let tps_bucket = facts
-        .hist
-        .keys()
-        .find(|key| key.1 == Metric::Tps)
-        .map(|key| key.3);
-    assert_eq!(tps_bucket, Some(log_bucket(100.0)));
-    let fill_buckets: Vec<i64> = facts
-        .hist
-        .keys()
-        .filter(|key| key.1 == Metric::CtxFill)
-        .map(|key| key.3)
-        .collect();
-    assert_eq!(fill_buckets, [10, 50]);
 }
 
 #[test]

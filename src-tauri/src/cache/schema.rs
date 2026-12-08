@@ -51,9 +51,9 @@ CREATE TABLE errors(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, hour 
   project_id TEXT NOT NULL, scope TEXT NOT NULL, type TEXT NOT NULL, message TEXT NOT NULL,
   count INTEGER NOT NULL,
   PRIMARY KEY(service_id, session_id, hour, scope, type, message)) WITHOUT ROWID;
-CREATE TABLE repeats(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, tool TEXT NOT NULL,
-  input_hash INTEGER NOT NULL, calls INTEGER NOT NULL,
-  PRIMARY KEY(service_id, session_id, tool, input_hash)) WITHOUT ROWID;
+CREATE TABLE repeats(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, hour INTEGER NOT NULL,
+  project_id TEXT NOT NULL, tool TEXT NOT NULL, input_hash INTEGER NOT NULL, calls INTEGER NOT NULL,
+  PRIMARY KEY(service_id, session_id, hour, tool, input_hash)) WITHOUT ROWID;
 CREATE TABLE hist(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, hour INTEGER NOT NULL,
   project_id TEXT NOT NULL, metric TEXT NOT NULL, key TEXT NOT NULL, bucket INTEGER NOT NULL,
   count INTEGER NOT NULL,
@@ -94,10 +94,24 @@ fn stored_version(conn: &Connection) -> rusqlite::Result<Option<String>> {
     .optional()
 }
 
-/// Creates the schema, or recreates it when the stored version differs.
-/// The cache is derived data, so a version change simply resyncs.
+/// A column that caches written by earlier builds of this schema version
+/// lack (`repeats` gained its `hour`, together with the per-variant and
+/// per-agent timing histograms).
+const SHAPE_PROBE: (&str, &str) = ("repeats", "hour");
+
+fn current_shape(conn: &Connection) -> rusqlite::Result<bool> {
+    let (table, column) = SHAPE_PROBE;
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+        [table, column],
+        |row| row.get(0),
+    )
+}
+
+/// Creates the schema, or recreates it when the stored version or shape
+/// differs. The cache is derived data, so recreating it simply resyncs.
 pub fn init(conn: &mut Connection) -> rusqlite::Result<()> {
-    if stored_version(conn)?.as_deref() == Some(SCHEMA_VERSION) {
+    if stored_version(conn)?.as_deref() == Some(SCHEMA_VERSION) && current_shape(conn)? {
         return Ok(());
     }
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -105,7 +119,7 @@ pub fn init(conn: &mut Connection) -> rusqlite::Result<()> {
         tx.execute_batch(&format!("DROP TABLE IF EXISTS {table};"))?;
     }
     tx.execute_batch(TABLES)?;
-    for table in FACT_TABLES.iter().filter(|table| **table != "repeats") {
+    for table in FACT_TABLES {
         tx.execute_batch(&format!(
             "CREATE INDEX {table}_hour ON {table}(service_id, hour);"
         ))?;
@@ -115,4 +129,50 @@ pub fn init(conn: &mut Connection) -> rusqlite::Result<()> {
         [SCHEMA_VERSION],
     )?;
     tx.commit()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn count(conn: &Connection, table: &str) -> i64 {
+        conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .expect("count")
+    }
+
+    #[test]
+    fn a_cache_from_an_earlier_v2_build_is_rebuilt() {
+        // Given a version-1 cache whose `repeats` table has no `hour` column
+        let mut conn = Connection::open_in_memory().expect("memory db");
+        init(&mut conn).expect("schema");
+        conn.execute_batch(
+            "DROP TABLE repeats; CREATE TABLE repeats(service_id INTEGER NOT NULL, \
+             session_id TEXT NOT NULL, tool TEXT NOT NULL, input_hash INTEGER NOT NULL, \
+             calls INTEGER NOT NULL, PRIMARY KEY(service_id, session_id, tool, input_hash)); \
+             INSERT INTO service(key) VALUES('file:/old');",
+        )
+        .expect("old shape");
+        // When the cache is opened
+        init(&mut conn).expect("reinit");
+        // Then every table is recreated empty, so the next sync refills it
+        assert_eq!(count(&conn, "service"), 0);
+        conn.execute(
+            "INSERT INTO repeats(service_id, session_id, hour, project_id, tool, input_hash, calls) \
+             VALUES(1, 's', 0, 'p', 't', 1, 1)",
+            [],
+        )
+        .expect("current shape");
+    }
+
+    #[test]
+    fn a_current_cache_is_kept() {
+        let mut conn = Connection::open_in_memory().expect("memory db");
+        init(&mut conn).expect("schema");
+        conn.execute("INSERT INTO service(key) VALUES('file:/x')", [])
+            .expect("service");
+        init(&mut conn).expect("reinit");
+        assert_eq!(count(&conn, "service"), 1);
+    }
 }

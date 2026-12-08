@@ -32,7 +32,7 @@ pub struct RangeArgs {
 }
 
 /// Runs a cache read for the services' cached ids (unknown keys match nothing).
-async fn read<T, F>(cache: Arc<Cache>, args: RangeArgs, query: F) -> AppResult<T>
+pub(crate) async fn read<T, F>(cache: Arc<Cache>, args: RangeArgs, query: F) -> AppResult<T>
 where
     T: Send + 'static,
     F: FnOnce(&Connection, &Scope) -> rusqlite::Result<T> + Send + 'static,

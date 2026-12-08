@@ -141,9 +141,9 @@ fn insert_facts(
     for ((hour, scope, kind, message), count) in &facts.errors {
         stmt.execute(params![svc, sid, hour, pid, scope, kind, message, count])?;
     }
-    let mut stmt = tx.prepare_cached("INSERT INTO repeats VALUES(?1, ?2, ?3, ?4, ?5)")?;
-    for ((tool, hash), calls) in &facts.repeats {
-        stmt.execute(params![svc, sid, tool, hash, calls])?;
+    let mut stmt = tx.prepare_cached("INSERT INTO repeats VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
+    for ((hour, tool, hash), calls) in &facts.repeats {
+        stmt.execute(params![svc, sid, hour, pid, tool, hash, calls])?;
     }
     let mut stmt = tx.prepare_cached("INSERT INTO hist VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
     for ((hour, metric, key, bucket), count) in &facts.hist {
