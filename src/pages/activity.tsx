@@ -69,15 +69,32 @@ export function ActivityPage() {
                 tickMargin={8}
                 tickFormatter={(value: string) => value.slice(5)}
               />
-              <YAxis tickLine={false} axisLine={false} width={40} />
+              {/* Sessions run two orders of magnitude below steps, so they get
+                  their own scale instead of flattening against the steps axis. */}
+              <YAxis
+                yAxisId="steps"
+                tickLine={false}
+                axisLine={false}
+                width={40}
+              />
+              <YAxis
+                yAxisId="sessions"
+                orientation="right"
+                tickLine={false}
+                axisLine={false}
+                width={32}
+                allowDecimals={false}
+              />
               <ChartTooltip content={<ChartTooltipContent />} />
               <Bar
+                yAxisId="steps"
                 dataKey="steps"
                 fill="var(--color-steps)"
                 radius={2}
                 {...chartSeriesAnimation}
               />
               <Bar
+                yAxisId="sessions"
                 dataKey="sessions"
                 fill="var(--color-sessions)"
                 radius={2}
@@ -91,9 +108,7 @@ export function ActivityPage() {
       <Card>
         <CardHeader>
           <CardTitle>Working hours</CardTitle>
-          <CardDescription>
-            Assistant steps by weekday and hour
-          </CardDescription>
+          <CardDescription>Assistant steps by weekday and hour</CardDescription>
         </CardHeader>
         <CardContent>
           <PunchCard cells={hourly.data ?? []} />

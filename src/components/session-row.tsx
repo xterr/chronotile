@@ -21,9 +21,21 @@ const OUTCOMES: Record<
   SessionOutcome,
   { label: string; icon: typeof CircleCheck; tone: string }
 > = {
-  succeeded: { label: "Succeeded", icon: CircleCheck, tone: "bg-primary/10 text-primary" },
-  failed: { label: "Failed", icon: CircleX, tone: "bg-destructive/10 text-destructive" },
-  interrupted: { label: "Interrupted", icon: CirclePause, tone: "bg-warning/15 text-warning" },
+  succeeded: {
+    label: "Succeeded",
+    icon: CircleCheck,
+    tone: "bg-primary/10 text-primary",
+  },
+  failed: {
+    label: "Failed",
+    icon: CircleX,
+    tone: "bg-destructive/10 text-destructive",
+  },
+  interrupted: {
+    label: "Interrupted",
+    icon: CirclePause,
+    tone: "bg-warning/15 text-warning",
+  },
 }
 
 function OutcomeBadge({ outcome }: { outcome: SessionOutcome | null }) {
@@ -75,7 +87,7 @@ export function SessionTableRow({
       onKeyDown={onKeyDown}
       onClick={onOpen}
     >
-      <TableCell className="max-w-96">
+      <TableCell className="max-w-80">
         <div
           className="flex items-center gap-1"
           style={{ paddingLeft: depth * SESSION_INDENT }}
@@ -131,8 +143,10 @@ export function SessionTableRow({
           <TooltipContent>{session.directory}</TooltipContent>
         </Tooltip>
       </TableCell>
-      <TableCell className="text-muted-foreground">{session.agent ?? "—"}</TableCell>
-      <TableCell className="max-w-56 truncate text-muted-foreground">
+      <TableCell className="max-w-36 truncate text-muted-foreground">
+        {session.agent ?? "—"}
+      </TableCell>
+      <TableCell className="max-w-44 truncate text-muted-foreground">
         {session.model ?? "—"}
       </TableCell>
       <TableCell>

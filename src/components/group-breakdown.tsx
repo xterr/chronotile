@@ -412,7 +412,10 @@ export function GroupBreakdown({ groupBy, title }: GroupBreakdownProps) {
                           ) : null}
                           {stat.variants.length > 0 ? (
                             <span className="shrink-0 text-xs text-muted-foreground">
-                              {stat.variants.length} variants
+                              {stat.variants.length}{" "}
+                              {stat.variants.length === 1
+                                ? "variant"
+                                : "variants"}
                             </span>
                           ) : null}
                         </div>

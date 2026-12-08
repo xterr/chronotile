@@ -27,12 +27,7 @@ import {
 } from "@/components/ui/chart"
 import { useQuery } from "@tanstack/react-query"
 import { api, type RangeArgs } from "@/lib/api"
-import {
-  formatCost,
-  formatCount,
-  formatTokens,
-  sumTokens,
-} from "@/lib/format"
+import { formatCost, formatCount, formatTokens, sumTokens } from "@/lib/format"
 import { heatmapWindowStart } from "@/lib/heatmap"
 import { addDays } from "@/lib/range"
 import { useDashboard, type RangePreset } from "@/state/dashboard-context"
@@ -92,8 +87,12 @@ export function OverviewPage() {
     enabled: enabled && previousArgs !== null,
   })
 
-  const changeVs = (current: number | undefined, before: number | undefined) => {
-    if (current === undefined || before === undefined || before <= 0) return null
+  const changeVs = (
+    current: number | undefined,
+    before: number | undefined
+  ) => {
+    if (current === undefined || before === undefined || before <= 0)
+      return null
     return (current - before) / before
   }
 
@@ -304,7 +303,7 @@ export function OverviewPage() {
                 <YAxis
                   tickLine={false}
                   axisLine={false}
-                  width={50}
+                  width={64}
                   tickFormatter={(value: number) => formatTokens(value)}
                 />
                 <ChartTooltip
