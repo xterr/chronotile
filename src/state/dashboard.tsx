@@ -2,75 +2,40 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 
+import { useDayAnchor } from "@/hooks/use-day-anchor"
+import { useTauriEvent } from "@/hooks/use-tauri-event"
 import {
+  DATA_CHANGED_EVENT,
+  SERVICES_CHANGED_EVENT,
   api,
-  type Profile,
+  type AddServiceArgs,
   type ProjectOption,
   type RangeArgs,
+  type Service,
 } from "@/lib/api"
+import { customBounds, presetStart } from "@/lib/range"
 import { DashboardContext, type RangePreset } from "@/state/dashboard-context"
 import { loadSettings, useSettings } from "@/state/settings-context"
 
-const STATUS_POLL_MS = 5000
-const STATUS_KEY = "cacheStatus"
-const PROFILES_KEY = "profiles"
-const SHELL_KEYS = new Set<string>([STATUS_KEY, PROFILES_KEY])
-const EMPTY_PROFILES: Profile[] = []
+const SERVICES_KEY = "services"
+const EMPTY_SERVICES: Service[] = []
 const EMPTY_PROJECTS: ProjectOption[] = []
-
-const RANGE_DAYS: Record<Exclude<RangePreset, "all" | "mtd" | "custom">, number> = {
-  "7d": 7,
-  "30d": 30,
-  "90d": 90,
-}
-
-/** Parses a yyyy-mm-dd input as local midnight, matching the day-grain facts. */
-function parseDay(value: string, endOfDay = false): number | null {
-  const [year, month, day] = value.split("-").map(Number)
-  if (!year || !month || !day) return null
-  const at = new Date(year, month - 1, day)
-  if (endOfDay) at.setHours(23, 59, 59, 999)
-  return at.getTime()
-}
-
-function rangeStart(
-  range: Exclude<RangePreset, "all" | "custom">,
-  anchor: number
-): number {
-  if (range === "mtd") {
-    const start = new Date(anchor)
-    start.setDate(1)
-    start.setHours(0, 0, 0, 0)
-    return start.getTime()
-  }
-  return anchor - RANGE_DAYS[range] * 86_400_000
-}
-
-/* Facts are day-grain, so the anchor is too. A stable anchor keeps query keys
-   identical while the range is toggled back and forth; freshness comes from
-   explicit invalidation on a new ingest, not from a moving key. */
-function dayStart(now: number): number {
-  const day = new Date(now)
-  day.setHours(0, 0, 0, 0)
-  return day.getTime()
-}
 
 export function DashboardProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const { update: updateSettings } = useSettings()
+  const anchor = useDayAnchor()
   const [selection, setSelection] = useState<string[] | null>(
-    () => loadSettings().activeSources
+    () => loadSettings().activeServices
   )
   const [range, setRangeState] = useState<RangePreset>(
     () => loadSettings().defaultRange
   )
-  const [anchor, setAnchor] = useState(() => dayStart(Date.now()))
   const [customFrom, setCustomFrom] = useState<string | null>(
     () => loadSettings().customFrom
   )
@@ -78,54 +43,56 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     () => loadSettings().customTo
   )
   const [selectedProject, setSelectedProject] = useState<string | null>(null)
-  const lastEpoch = useRef<number | null>(null)
 
-  const profilesQuery = useQuery({
-    queryKey: [PROFILES_KEY],
-    queryFn: () => api.listProfiles(),
+  const servicesQuery = useQuery({
+    queryKey: [SERVICES_KEY],
+    queryFn: () => api.listServices(),
   })
-  const profiles = useMemo(
-    () => profilesQuery.data ?? EMPTY_PROFILES,
-    [profilesQuery.data]
-  )
-  const loadingProfiles = profilesQuery.isPending
+  const services = servicesQuery.data ?? EMPTY_SERVICES
+  const loadingServices = servicesQuery.isPending
+  const { refetch: refetchServices } = servicesQuery
 
-  /* A stored selection can name sources that have since been removed; what is
-     left of it applies, and an empty remainder falls back to every source. */
-  const activePaths = useMemo(() => {
-    const known = profiles.map((p) => p.path)
-    const picked = selection?.filter((path) => known.includes(path)) ?? []
+  /* A stored selection can name services that have since been removed; what is
+     left of it applies, and an empty remainder falls back to every service. */
+  const activeServices = useMemo(() => {
+    const known = services.map((service) => service.key)
+    const picked = selection?.filter((key) => known.includes(key)) ?? []
     return picked.length > 0 ? picked : known
-  }, [profiles, selection])
-  const allSources = activePaths.length === profiles.length
-
-  const { data: cacheStatus = null } = useQuery({
-    queryKey: [STATUS_KEY],
-    queryFn: () => api.cacheStatus(),
-    refetchInterval: STATUS_POLL_MS,
-    staleTime: 0,
-  })
+  }, [services, selection])
+  const allServices = activeServices.length === services.length
 
   const { data: projectOptions = EMPTY_PROJECTS } = useQuery({
-    queryKey: ["projects", activePaths],
-    queryFn: () => api.listProjects(activePaths),
-    enabled: activePaths.length > 0,
+    queryKey: ["projects", activeServices],
+    queryFn: () => api.listProjects(activeServices),
+    enabled: activeServices.length > 0,
   })
 
-  /* An ingest only changes rollup data. The status poll must not invalidate
-     itself, and the database registry only changes when the user edits it. */
+  /* The backend pushes changes instead of being polled: a status change only
+     touches the service list, a sync only touches cached data. */
   const invalidateData = useCallback(
     () =>
       queryClient.invalidateQueries({
-        predicate: (query) => !SHELL_KEYS.has(String(query.queryKey[0])),
+        predicate: (query) => query.queryKey[0] !== SERVICES_KEY,
       }),
     [queryClient]
   )
+  const onServicesChanged = useCallback(() => {
+    void refetchServices()
+  }, [refetchServices])
+  const onDataChanged = useCallback(() => {
+    void invalidateData()
+  }, [invalidateData])
+  useTauriEvent(SERVICES_CHANGED_EVENT, onServicesChanged)
+  useTauriEvent(DATA_CHANGED_EVENT, onDataChanged)
+
+  useEffect(() => {
+    if (loadingServices) return
+    updateSettings({ activeServices: selection })
+  }, [selection, loadingServices, updateSettings])
 
   const setRange = useCallback(
     (next: RangePreset) => {
       setRangeState(next)
-      setAnchor(dayStart(Date.now()))
       updateSettings({ defaultRange: next })
     },
     [updateSettings]
@@ -140,155 +107,120 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     [updateSettings]
   )
 
-  const refreshProfiles = useCallback(async () => {
-    await profilesQuery.refetch()
-  }, [profilesQuery])
-
-  useEffect(() => {
-    if (loadingProfiles) return
-    updateSettings({ activeSources: selection })
-  }, [selection, loadingProfiles, updateSettings])
-
-  const ingestEpoch = cacheStatus?.ingestEpoch ?? null
-  useEffect(() => {
-    if (ingestEpoch === null) return
-    if (lastEpoch.current !== null && ingestEpoch !== lastEpoch.current) {
-      void invalidateData()
-    }
-    lastEpoch.current = ingestEpoch
-  }, [ingestEpoch, invalidateData])
-
   const refreshData = useCallback(async () => {
-    const status = await api.refreshCache()
-    lastEpoch.current = status.ingestEpoch
-    queryClient.setQueryData([STATUS_KEY], status)
-    await invalidateData()
-  }, [queryClient, invalidateData])
+    await api.refresh()
+    await refetchServices()
+  }, [refetchServices])
 
-  const rebuildData = useCallback(
-    async (path: string) => {
-      const status = await api.rebuildCache(path)
-      lastEpoch.current = status.ingestEpoch
-      queryClient.setQueryData([STATUS_KEY], status)
-      await invalidateData()
+  const rebuildService = useCallback(
+    async (key: string) => {
+      await api.rebuildService(key)
+      await Promise.all([refetchServices(), invalidateData()])
     },
-    [queryClient, invalidateData]
+    [refetchServices, invalidateData]
   )
 
-  const selectPath = useCallback((path: string) => {
-    setSelection([path])
-    setSelectedProject(null)
-  }, [])
-
-  const selectAllSources = useCallback(() => {
+  const selectAllServices = useCallback(() => {
     setSelection(null)
     setSelectedProject(null)
   }, [])
 
-  /* The last selected source cannot be deselected: an empty selection would
-     silently mean "everything" again. Selecting every source stores null, so
-     sources added later join the combined view automatically. */
-  const toggleSource = useCallback(
-    (path: string) => {
-      const known = profiles.map((p) => p.path)
-      const next = activePaths.includes(path)
-        ? activePaths.filter((p) => p !== path)
-        : [...activePaths, path]
+  /* The last selected service cannot be deselected: an empty selection would
+     silently mean "everything" again. Selecting every service stores null, so
+     services discovered later join the combined view automatically. */
+  const toggleService = useCallback(
+    (key: string) => {
+      const next = activeServices.includes(key)
+        ? activeServices.filter((k) => k !== key)
+        : [...activeServices, key]
       if (next.length === 0) return
-      setSelection(next.length === known.length ? null : next)
+      setSelection(next.length === services.length ? null : next)
       setSelectedProject(null)
     },
-    [profiles, activePaths]
+    [services, activeServices]
   )
 
   const selectProject = useCallback((project: string | null) => {
     setSelectedProject(project)
   }, [])
 
-  const addDatabase = useCallback(
-    async (path: string) => {
-      const added = await api.addDatabase(path)
-      await refreshProfiles()
-      setSelection((current) => (current ? [...current, added.path] : current))
+  const addService = useCallback(
+    async (args: AddServiceArgs) => {
+      const added = await api.addService(args)
+      await refetchServices()
+      setSelection((current) => (current ? [...current, added.key] : current))
     },
-    [refreshProfiles]
+    [refetchServices]
   )
 
-  const removeDatabase = useCallback(
-    async (path: string) => {
-      await api.removeDatabase(path)
-      setSelection((current) => current?.filter((p) => p !== path) ?? null)
-      await refreshProfiles()
+  const removeService = useCallback(
+    async (key: string) => {
+      await api.removeService(key)
+      setSelection((current) => current?.filter((k) => k !== key) ?? null)
+      await Promise.all([refetchServices(), invalidateData()])
     },
-    [refreshProfiles]
+    [refetchServices, invalidateData]
   )
 
   const rangeArgs = useMemo<RangeArgs>(() => {
-    const args: RangeArgs = { dbPaths: activePaths }
+    const args: RangeArgs = { services: activeServices }
     if (range === "custom") {
-      const from = customFrom ? parseDay(customFrom) : null
-      const to = customTo ? parseDay(customTo, true) : null
+      const { from, to } = customBounds(customFrom, customTo)
       if (from !== null) args.from = from
       if (to !== null) args.to = to
     } else if (range !== "all") {
-      args.from = rangeStart(range, anchor)
+      args.from = presetStart(range, anchor)
     }
     if (selectedProject) {
       args.project = selectedProject
     }
     return args
-  }, [activePaths, range, anchor, selectedProject, customFrom, customTo])
+  }, [activeServices, range, anchor, selectedProject, customFrom, customTo])
 
   const value = useMemo(
     () => ({
-      profiles,
-      activePaths,
-      allSources,
+      services,
+      activeServices,
+      allServices,
       range,
       rangeArgs,
       anchor,
-      loadingProfiles,
-      cacheStatus,
+      loadingServices,
       projectOptions,
       selectedProject,
       customFrom,
       customTo,
       setRange,
       setCustomRange,
-      selectPath,
-      toggleSource,
-      selectAllSources,
+      toggleService,
+      selectAllServices,
       selectProject,
-      addDatabase,
-      removeDatabase,
-      refreshProfiles,
+      addService,
+      removeService,
       refreshData,
-      rebuildData,
+      rebuildService,
     }),
     [
-      profiles,
-      activePaths,
-      allSources,
+      services,
+      activeServices,
+      allServices,
       range,
       rangeArgs,
       anchor,
-      loadingProfiles,
-      cacheStatus,
+      loadingServices,
       projectOptions,
       selectedProject,
       customFrom,
       customTo,
       setRange,
       setCustomRange,
-      selectPath,
-      toggleSource,
-      selectAllSources,
+      toggleService,
+      selectAllServices,
       selectProject,
-      addDatabase,
-      removeDatabase,
-      refreshProfiles,
+      addService,
+      removeService,
       refreshData,
-      rebuildData,
+      rebuildService,
     ]
   )
 

@@ -1,7 +1,5 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core"
 
-const MODELS_DEV_URL = "https://models.dev/api.json"
-
 let activeRequests = 0
 const loadingListeners = new Set<() => void>()
 
@@ -27,20 +25,28 @@ function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   })
 }
 
-export interface Profile {
-  id: string
-  name: string
-  path: string
-  /** `opencode` for a SQLite database, `claude-code` for a transcripts folder. */
-  kind: SourceKind
-  isDefault: boolean
-  sizeBytes: number
-  sessions: number
-  firstActivity: number | null
-  lastActivity: number | null
-}
+/** Emitted by the backend when a service's status, version or sync state changes. */
+export const SERVICES_CHANGED_EVENT = "chronotile://services-changed"
+/** Emitted (debounced) by the backend after a sync wrote to the cache. */
+export const DATA_CHANGED_EVENT = "chronotile://data-changed"
 
-export type SourceKind = "opencode" | "claude-code"
+export type ServiceStatus = "online" | "offline" | "unauthorized" | "incompatible"
+
+export interface Service {
+  key: string
+  name: string
+  kind: "local" | "remote"
+  auto: boolean
+  /** Registration path or URL; never the password. */
+  location: string
+  status: ServiceStatus
+  version: string | null
+  syncing: boolean
+  progress: { done: number; total: number } | null
+  lastSynced: number | null
+  /** Cached session count. */
+  sessions: number
+}
 
 export interface TokenTotals {
   input: number
@@ -50,12 +56,31 @@ export interface TokenTotals {
   cacheWrite: number
 }
 
+export interface RangeArgs {
+  services: string[]
+  from?: number
+  to?: number
+  project?: string
+}
+
+export interface AddServiceArgs {
+  path?: string
+  url?: string
+  password?: string
+}
+
+export interface ProjectOption {
+  projectId: string
+  name: string
+  canonical: string
+  iconUrl: string | null
+}
+
 export interface Overview {
   cost: number
-  costEstimated: number
   cacheSavings: number
   tokens: TokenTotals
-  messages: number
+  steps: number
   prompts: number
   sessions: number
   activeDays: number
@@ -64,11 +89,11 @@ export interface Overview {
 }
 
 export interface DailyPoint {
+  /** yyyy-mm-dd, local date. */
   date: string
   cost: number
-  costEstimated: number
   tokens: TokenTotals
-  messages: number
+  steps: number
   sessions: number
 }
 
@@ -77,34 +102,31 @@ export interface GroupStat {
   provider: string | null
   variant: string | null
   cost: number
-  costEstimated: number
   tokens: TokenTotals
-  messages: number
+  steps: number
   sessions: number
   firstUsed: number
   lastUsed: number
   p50OutputTps: number | null
+  p50TtftMs: number | null
   variants: GroupStat[]
 }
 
-export interface ModelDailyPoint {
+export interface GroupDailyPoint {
   date: string
   key: string
   cost: number
-  costEstimated: number
-  totalTokens: number
 }
 
 export interface ProjectStat {
   projectId: string
   name: string
-  worktree: string
+  canonical: string
+  iconUrl: string | null
   cost: number
-  costEstimated: number
   tokens: TokenTotals
-  messages: number
+  steps: number
   sessions: number
-  isDirectory: boolean
 }
 
 export interface HourlyCell {
@@ -116,18 +138,26 @@ export interface HourlyCell {
 export interface ToolStat {
   tool: string
   calls: number
-  completed: number
-  errors: number
+  succeeded: number
+  failed: number
+  unfinished: number
   p50DurationMs: number | null
   p95DurationMs: number | null
   totalDurationMs: number
 }
 
+export interface RedundancyStat {
+  tool: string
+  calls: number
+  repeatedCalls: number
+  sessions: number
+}
+
 export interface SkillStat {
   skill: string
   loads: number
-  viaTask: number
-  direct: number
+  byAgent: number
+  byUser: number
   sessions: number
   projects: number
   firstUsed: number
@@ -143,13 +173,20 @@ export interface ReliabilityReport {
   errors: ErrorStat[]
   compactionsAuto: number
   compactionsManual: number
-  compactionsOverflow: number
+  compactionsFailed: number
   retries: number
+  outcomes: { succeeded: number; failed: number; interrupted: number }
+}
+
+export interface ErrorDetail {
+  scope: string
+  name: string
+  message: string
+  count: number
 }
 
 export interface ContextHealth {
-  windowDays: number
-  messages: number
+  steps: number
   p50: number
   p95: number
   max: number
@@ -164,13 +201,6 @@ export interface SessionCostStats {
   max: number
 }
 
-export interface ErrorDetail {
-  scope: string
-  name: string
-  message: string
-  count: number
-}
-
 export interface FileStat {
   path: string
   reads: number
@@ -179,221 +209,127 @@ export interface FileStat {
   touches: number
 }
 
-export interface RedundancyStat {
-  tool: string
-  calls: number
-  repeatedCalls: number
-  sessions: number
-}
-
-export interface SessionCursor {
-  timeUpdated: number
-  id: string
-}
+export type SessionOutcome = "succeeded" | "failed" | "interrupted"
 
 export interface SessionRow {
+  serviceKey: string
+  serviceName: string
   id: string
   parentId: string | null
-  profile: string
   title: string
+  projectId: string
   projectName: string
   directory: string
   agent: string | null
   model: string | null
   cost: number
-  totalTokens: number
-  tokensReasoning: number
-  tokensCacheRead: number
-  summaryFiles: number | null
-  summaryAdditions: number | null
-  summaryDeletions: number | null
-  isSubagent: boolean
+  tokens: number
+  outcome: SessionOutcome | null
   timeCreated: number
   timeUpdated: number
   childCount: number
-  children: SessionRow[]
-  hasMoreChildren: boolean
-  /** The source the row came from; transcripts are read from it. */
-  sourcePath: string
-  sourceKind: SourceKind
+}
+
+export interface ListSessionsArgs {
+  services: string[]
+  from?: number
+  project?: string
+  search?: string
+  parentId?: string
+  /** Opaque; pass back the `cursor` of the previous page. */
+  cursor?: string
+  limit: number
 }
 
 export interface SessionPage {
   rows: SessionRow[]
-  nextCursor: SessionCursor | null
-  total: number | null
+  cursor: string | null
 }
 
-export interface RangeArgs {
-  dbPaths: string[]
-  from?: number
-  to?: number
-  project?: string
-}
-
-export interface ProjectOption {
-  projectId: string
-  name: string
-  worktree: string
-  isDirectory: boolean
-}
-
-export interface SourceStatus {
-  path: string
-  building: boolean
-  progressRows: number
-  timeRefreshed: number | null
-}
-
-export interface CacheStatus {
-  refreshing: boolean
-  ingestEpoch: number
-  sources: SourceStatus[]
-}
-
-export interface QuotaWindow {
-  start: number
-  end: number
-  active: boolean
-  cost: number
-  costEstimated: number
-  tokens: number
-  messages: number
-}
-
-export interface QuotaReport {
-  windowHours: number
-  windows: QuotaWindow[]
-  active: QuotaWindow | null
-  burnTokensPerMin: number
-  burnCostPerMin: number
-  projectedTokens: number
-  projectedCost: number
-  referenceTokens: number
-  warnFraction: number
-  weekTokens: number
-  weekCost: number
-  weekCostEstimated: number
-}
-
-export interface PricingStatus {
-  source: string
-  generated: string
-  bundled: boolean
-  models: number
-  ageHours: number | null
-  changed: boolean
-  unpricedModels: string[]
-}
+export type PartKind =
+  | "text"
+  | "reasoning"
+  | "tool"
+  | "shell"
+  | "skill"
+  | "compaction"
+  | "notice"
 
 export interface PartView {
-  kind: string
+  kind: PartKind
   text: string | null
   truncated: boolean
   tool: string | null
-  title: string | null
   status: string | null
   durationMs: number | null
-  files: number | null
-}
-
-export interface SessionDetailPage {
-  messages: MessageView[]
-  total: number
-  hasMore: boolean
-  /** Why the transcript cannot be shown, when the session is known but its file is gone. */
-  unavailable: string | null
 }
 
 export interface MessageView {
   id: string
-  role: string
+  kind: string
   agent: string | null
   model: string | null
-  cost: number
-  totalTokens: number
+  cost: number | null
+  tokens: number | null
   error: string | null
   timeCreated: number
   parts: PartView[]
 }
 
+export interface SessionMessagesArgs {
+  serviceKey: string
+  sessionId: string
+  cursor?: string
+  limit: number
+}
+
+export interface MessagePage {
+  messages: MessageView[]
+  cursor: string | null
+}
+
 export const api = {
-  listProfiles: () => invoke<Profile[]>("list_profiles"),
-  listProjects: (dbPaths: string[]) =>
-    invoke<ProjectOption[]>("list_projects", { dbPaths }),
-  addDatabase: (path: string) => invoke<Profile>("add_database", { path }),
-  removeDatabase: (path: string) => invoke<void>("remove_database", { path }),
-  refreshCache: () => invoke<CacheStatus>("refresh_cache"),
-  rebuildCache: (path: string) =>
-    invoke<CacheStatus>("rebuild_cache", { path }),
-  cacheStatus: () => tauriInvoke<CacheStatus>("get_cache_status"),
-  pricingStatus: () => invoke<PricingStatus>("get_pricing_status"),
-  quota: (dbPaths: string[], windowHours: number) =>
-    invoke<QuotaReport>("get_quota", { dbPaths, windowHours }),
-  // The fetch lives here rather than in Rust so the backend never opens a
-  // socket: refreshing prices is the only moment Chronotile talks to models.dev,
-  // and it only happens because the user asked.
-  refreshPricing: async () => {
-    const response = await fetch(MODELS_DEV_URL)
-    if (!response.ok) {
-      throw new Error(`models.dev responded ${response.status}`)
-    }
-    return invoke<PricingStatus>("refresh_pricing", { catalog: await response.text() })
-  },
+  listServices: () => invoke<Service[]>("list_services"),
+  addService: (args: AddServiceArgs) =>
+    invoke<Service>("add_service", { ...args }),
+  removeService: (key: string) => invoke<void>("remove_service", { key }),
+  refresh: () => invoke<void>("refresh"),
+  rebuildService: (key: string) => invoke<void>("rebuild_service", { key }),
+
+  listProjects: (services: string[]) =>
+    invoke<ProjectOption[]>("list_projects", { services }),
   overview: (args: RangeArgs) => invoke<Overview>("get_overview", { ...args }),
   dailySeries: (args: RangeArgs) =>
     invoke<DailyPoint[]>("get_daily_series", { ...args }),
   modelStats: (args: RangeArgs) =>
     invoke<GroupStat[]>("get_model_stats", { ...args }),
-  agentStats: (args: RangeArgs & { normalizeAgents: boolean }) =>
+  agentStats: (args: RangeArgs) =>
     invoke<GroupStat[]>("get_agent_stats", { ...args }),
-  modelDaily: (args: RangeArgs & { groupBy: "model" | "agent" }) =>
-    invoke<ModelDailyPoint[]>("get_model_daily", { ...args }),
+  groupDaily: (args: RangeArgs & { groupBy: "model" | "agent" }) =>
+    invoke<GroupDailyPoint[]>("get_group_daily", { ...args }),
   projectStats: (args: RangeArgs) =>
     invoke<ProjectStat[]>("get_project_stats", { ...args }),
   hourlyActivity: (args: RangeArgs) =>
     invoke<HourlyCell[]>("get_hourly_activity", { ...args }),
   toolStats: (args: RangeArgs) =>
     invoke<ToolStat[]>("get_tool_stats", { ...args }),
+  redundancy: (args: RangeArgs) =>
+    invoke<RedundancyStat[]>("get_redundancy", { ...args }),
   skillStats: (args: RangeArgs) =>
     invoke<SkillStat[]>("get_skill_stats", { ...args }),
   reliability: (args: RangeArgs) =>
     invoke<ReliabilityReport>("get_reliability", { ...args }),
-  contextHealth: (dbPaths: string[]) =>
-    invoke<ContextHealth>("get_context_health", { dbPaths }),
-  sessionCosts: (args: RangeArgs) =>
-    invoke<SessionCostStats>("get_session_costs", { ...args }),
   errorDetails: (args: RangeArgs) =>
     invoke<ErrorDetail[]>("get_error_details", { ...args }),
-  fileStats: (args: RangeArgs) => invoke<FileStat[]>("get_file_stats", { ...args }),
-  redundancy: (args: RangeArgs) =>
-    invoke<RedundancyStat[]>("get_redundancy", { ...args }),
-  sessionRoots: (
-    args: RangeArgs & {
-      cursor?: SessionCursor
-      limit: number
-      inlineChildren: number
-    }
-  ) => invoke<SessionPage>("get_session_roots", { ...args }),
-  sessionChildren: (args: {
-    dbPaths: string[]
-    parentId: string
-    cursor?: SessionCursor
-    limit: number
-  }) => invoke<SessionPage>("get_session_children", { ...args }),
-  searchSessions: (
-    args: RangeArgs & { query: string; cursor?: SessionCursor; limit: number }
-  ) => invoke<SessionPage>("search_sessions", { ...args }),
-  sessionDetail: (
-    dbPath: string,
-    sessionId: string,
-    offset: number,
-    limit: number
-  ) =>
-    invoke<SessionDetailPage>("get_session_detail", {
-      dbPath,
-      sessionId,
-      offset,
-      limit,
-    }),
+  contextHealth: (args: RangeArgs) =>
+    invoke<ContextHealth>("get_context_health", { ...args }),
+  sessionCosts: (args: RangeArgs) =>
+    invoke<SessionCostStats>("get_session_costs", { ...args }),
+  fileStats: (args: RangeArgs) =>
+    invoke<FileStat[]>("get_file_stats", { ...args }),
+
+  listSessions: (args: ListSessionsArgs) =>
+    invoke<SessionPage>("list_sessions", { ...args }),
+  sessionMessages: (args: SessionMessagesArgs) =>
+    invoke<MessagePage>("get_session_messages", { ...args }),
 }

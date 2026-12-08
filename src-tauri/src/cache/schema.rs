@@ -1,0 +1,118 @@
+//! Cache schema. Only ids, dimensions and numbers: no titles, message text,
+//! tool input/output or reasoning. All times are unix ms UTC; `hour` is the
+//! UTC hour start of the fact.
+
+use rusqlite::{Connection, OptionalExtension};
+
+pub const SCHEMA_VERSION: &str = "1";
+
+/// Tables holding per-session facts, all keyed by `(service_id, session_id, ...)`.
+pub const FACT_TABLES: [&str; 9] = [
+    "usage", "prompts", "tools", "skills", "files", "events", "errors", "repeats", "hist",
+];
+
+const TABLES: &str = "
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE service(id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE);
+CREATE TABLE project(service_id INTEGER NOT NULL, project_id TEXT NOT NULL, name TEXT,
+  canonical TEXT NOT NULL, icon_url TEXT, PRIMARY KEY(service_id, project_id)) WITHOUT ROWID;
+CREATE TABLE model_rate(service_id INTEGER NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
+  input REAL NOT NULL, output REAL NOT NULL, cache_read REAL NOT NULL, cache_write REAL NOT NULL,
+  context INTEGER NOT NULL, PRIMARY KEY(service_id, provider, model)) WITHOUT ROWID;
+CREATE TABLE session(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, parent_id TEXT,
+  project_id TEXT NOT NULL, is_root INTEGER NOT NULL, time_created INTEGER NOT NULL,
+  time_updated INTEGER NOT NULL, synced_updated INTEGER NOT NULL,
+  PRIMARY KEY(service_id, session_id)) WITHOUT ROWID;
+CREATE INDEX session_parent ON session(service_id, parent_id);
+CREATE TABLE usage(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, hour INTEGER NOT NULL,
+  project_id TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, variant TEXT NOT NULL,
+  agent TEXT NOT NULL, steps INTEGER NOT NULL, cost REAL NOT NULL, tok_input INTEGER NOT NULL,
+  tok_output INTEGER NOT NULL, tok_reasoning INTEGER NOT NULL, tok_cache_read INTEGER NOT NULL,
+  tok_cache_write INTEGER NOT NULL, first_ts INTEGER NOT NULL, last_ts INTEGER NOT NULL,
+  PRIMARY KEY(service_id, session_id, hour, provider, model, variant, agent)) WITHOUT ROWID;
+CREATE TABLE prompts(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, hour INTEGER NOT NULL,
+  project_id TEXT NOT NULL, count INTEGER NOT NULL,
+  PRIMARY KEY(service_id, session_id, hour)) WITHOUT ROWID;
+CREATE TABLE tools(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, hour INTEGER NOT NULL,
+  project_id TEXT NOT NULL, tool TEXT NOT NULL, calls INTEGER NOT NULL, succeeded INTEGER NOT NULL,
+  failed INTEGER NOT NULL, unfinished INTEGER NOT NULL, total_ms INTEGER NOT NULL,
+  PRIMARY KEY(service_id, session_id, hour, tool)) WITHOUT ROWID;
+CREATE TABLE skills(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, hour INTEGER NOT NULL,
+  project_id TEXT NOT NULL, skill TEXT NOT NULL, by_agent INTEGER NOT NULL, by_user INTEGER NOT NULL,
+  first_ts INTEGER NOT NULL, last_ts INTEGER NOT NULL,
+  PRIMARY KEY(service_id, session_id, hour, skill)) WITHOUT ROWID;
+CREATE TABLE files(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, project_id TEXT NOT NULL,
+  path TEXT NOT NULL, hour INTEGER NOT NULL, reads INTEGER NOT NULL, edits INTEGER NOT NULL,
+  writes INTEGER NOT NULL, PRIMARY KEY(service_id, session_id, path, hour)) WITHOUT ROWID;
+CREATE TABLE events(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, hour INTEGER NOT NULL,
+  project_id TEXT NOT NULL, kind TEXT NOT NULL, count INTEGER NOT NULL,
+  PRIMARY KEY(service_id, session_id, hour, kind)) WITHOUT ROWID;
+CREATE TABLE errors(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, hour INTEGER NOT NULL,
+  project_id TEXT NOT NULL, scope TEXT NOT NULL, type TEXT NOT NULL, message TEXT NOT NULL,
+  count INTEGER NOT NULL,
+  PRIMARY KEY(service_id, session_id, hour, scope, type, message)) WITHOUT ROWID;
+CREATE TABLE repeats(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, tool TEXT NOT NULL,
+  input_hash INTEGER NOT NULL, calls INTEGER NOT NULL,
+  PRIMARY KEY(service_id, session_id, tool, input_hash)) WITHOUT ROWID;
+CREATE TABLE hist(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, hour INTEGER NOT NULL,
+  project_id TEXT NOT NULL, metric TEXT NOT NULL, key TEXT NOT NULL, bucket INTEGER NOT NULL,
+  count INTEGER NOT NULL,
+  PRIMARY KEY(service_id, session_id, hour, metric, key, bucket)) WITHOUT ROWID;
+";
+
+const ALL_TABLES: [&str; 14] = [
+    "meta",
+    "service",
+    "project",
+    "model_rate",
+    "session",
+    "usage",
+    "prompts",
+    "tools",
+    "skills",
+    "files",
+    "events",
+    "errors",
+    "repeats",
+    "hist",
+];
+
+fn stored_version(conn: &Connection) -> rusqlite::Result<Option<String>> {
+    let has_meta: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_meta {
+        return Ok(None);
+    }
+    conn.query_row(
+        "SELECT value FROM meta WHERE key = 'schema_version'",
+        [],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+/// Creates the schema, or recreates it when the stored version differs.
+/// The cache is derived data, so a version change simply resyncs.
+pub fn init(conn: &mut Connection) -> rusqlite::Result<()> {
+    if stored_version(conn)?.as_deref() == Some(SCHEMA_VERSION) {
+        return Ok(());
+    }
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    for table in ALL_TABLES {
+        tx.execute_batch(&format!("DROP TABLE IF EXISTS {table};"))?;
+    }
+    tx.execute_batch(TABLES)?;
+    for table in FACT_TABLES.iter().filter(|table| **table != "repeats") {
+        tx.execute_batch(&format!(
+            "CREATE INDEX {table}_hour ON {table}(service_id, hour);"
+        ))?;
+    }
+    tx.execute(
+        "INSERT INTO meta(key, value) VALUES('schema_version', ?1)",
+        [SCHEMA_VERSION],
+    )?;
+    tx.commit()
+}

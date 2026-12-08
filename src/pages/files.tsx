@@ -31,8 +31,8 @@ function parentDir(path: string): string {
 }
 
 export function FilesPage() {
-  const { rangeArgs, activePaths } = useDashboard()
-  const enabled = activePaths.length > 0
+  const { rangeArgs, activeServices } = useDashboard()
+  const enabled = activeServices.length > 0
 
   const files = useQuery({
     queryKey: ["fileStats", rangeArgs],

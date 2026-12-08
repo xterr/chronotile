@@ -49,7 +49,7 @@ export function PunchCard({ cells }: { cells: HourlyCell[] }) {
                     <span className="font-medium">
                       {day} {String(hour).padStart(2, "0")}:00
                     </span>{" "}
-                    — {formatCount(count)} messages
+                    — {formatCount(count)} steps
                   </div>
                 </TooltipContent>
               </Tooltip>

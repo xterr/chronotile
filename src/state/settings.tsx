@@ -1,4 +1,10 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react"
 
 import {
   SETTINGS_STORAGE_KEY,
@@ -10,12 +16,14 @@ import {
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(loadSettings)
 
+  // Updaters must stay pure (StrictMode runs them twice), so persistence
+  // follows the committed state instead of happening inside setSettings.
+  useEffect(() => {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings))
+  }, [settings])
+
   const update = useCallback((patch: Partial<Settings>) => {
-    setSettings((current) => {
-      const next = { ...current, ...patch }
-      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next))
-      return next
-    })
+    setSettings((current) => ({ ...current, ...patch }))
   }, [])
 
   const value = useMemo(() => ({ settings, update }), [settings, update])

@@ -36,34 +36,21 @@ import { api, type ProjectStat } from "@/lib/api"
 import {
   chartColor,
   formatCost,
-  formatCostMode,
   formatCount,
   formatTokens,
-  resolveCost,
+  sumTokens,
 } from "@/lib/format"
-import { useSettings } from "@/state/settings-context"
-import { ProjectKindIcon } from "@/components/project-kind-icon"
+import { ProjectIcon } from "@/components/project-icon"
 import { basename, projectDisplayName } from "@/lib/paths"
 import { useDashboard } from "@/state/dashboard-context"
 
 function projectLabel(project: ProjectStat): string {
-  return projectDisplayName(project.name, project.worktree) || project.projectId
-}
-
-function totalTokens(project: ProjectStat): number {
-  return (
-    project.tokens.input +
-    project.tokens.output +
-    project.tokens.reasoning +
-    project.tokens.cacheRead +
-    project.tokens.cacheWrite
-  )
+  return projectDisplayName(project.name, project.canonical) || project.projectId
 }
 
 export function ProjectsPage() {
-  const { rangeArgs, activePaths } = useDashboard()
-  const costMode = useSettings().settings.costMode
-  const enabled = activePaths.length > 0
+  const { rangeArgs, activeServices } = useDashboard()
+  const enabled = activeServices.length > 0
   const projects = useQuery({
     queryKey: ["projectStats", rangeArgs],
     queryFn: () => api.projectStats(rangeArgs),
@@ -76,10 +63,10 @@ export function ProjectsPage() {
     const data = rows.slice(0, 9).map((project, i) => {
       const name = projectLabel(project)
       config[name] = { label: name, color: chartColor(i) }
-      return { name, cost: resolveCost(project, costMode), fill: chartColor(i) }
+      return { name, cost: project.cost, fill: chartColor(i) }
     })
     return { config, data }
-  }, [rows, costMode])
+  }, [rows])
 
   return (
     <div className="flex flex-col gap-4">
@@ -128,10 +115,10 @@ export function ProjectsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Project</TableHead>
-                <TableHead>Worktree</TableHead>
+                <TableHead>Path</TableHead>
                 <TableHead className="text-right">Cost</TableHead>
                 <TableHead className="text-right">Tokens</TableHead>
-                <TableHead className="text-right">Messages</TableHead>
+                <TableHead className="text-right">Steps</TableHead>
                 <TableHead className="text-right">Sessions</TableHead>
               </TableRow>
             </TableHeader>
@@ -140,9 +127,7 @@ export function ProjectsPage() {
                 <TableRow key={project.projectId}>
                   <TableCell className="font-medium">
                     <div className="flex items-center gap-1.5">
-                      <ProjectKindIcon
-                        directory={project.isDirectory}
-                      />
+                      <ProjectIcon iconUrl={project.iconUrl} />
                       {projectLabel(project)}
                     </div>
                   </TableCell>
@@ -150,21 +135,21 @@ export function ProjectsPage() {
                     <div className="flex items-center gap-1">
                       <Tooltip>
                         <TooltipTrigger
-                          render={<span>{basename(project.worktree)}</span>}
+                          render={<span>{basename(project.canonical)}</span>}
                         />
-                        <TooltipContent>{project.worktree}</TooltipContent>
+                        <TooltipContent>{project.canonical}</TooltipContent>
                       </Tooltip>
-                      <CopyButton text={project.worktree} />
+                      <CopyButton text={project.canonical} />
                     </div>
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {formatCostMode(project, costMode)}
+                    {formatCost(project.cost)}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {formatTokens(totalTokens(project))}
+                    {formatTokens(sumTokens(project.tokens))}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {formatCount(project.messages)}
+                    {formatCount(project.steps)}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {formatCount(project.sessions)}

@@ -4,40 +4,23 @@ import type { RangePreset } from "@/state/dashboard-context"
 
 export type HeatmapMetric = "cost" | "tokens"
 
-/**
- * `reported` is whatever the source wrote down: opencode stores $0 for every
- * subscription and OAuth-plan message, while Claude Code stores its own running
- * cost estimate for every session, subscriptions included. `estimated` prices
- * the token counts, which are always recorded, so it is the default: it is the
- * only mode that measures every source the same way.
- */
-export type CostMode = "reported" | "estimated" | "both"
-
 export interface Settings {
   defaultRange: RangePreset
   heatmapMetric: HeatmapMetric
-  costMode: CostMode
-  normalizeAgents: boolean
-  quotaWindowHours: number
   customFrom: string | null
   customTo: string | null
-  /** Selected source paths; null selects every source (the combined view). */
-  activeSources: string[] | null
+  /** Selected service keys; null selects every service (the combined view). */
+  activeServices: string[] | null
   checkUpdatesOnStartup: boolean
-  refreshPricingOnStartup: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   defaultRange: "30d",
   heatmapMetric: "cost",
-  costMode: "estimated",
-  normalizeAgents: true,
-  quotaWindowHours: 5,
   customFrom: null,
   customTo: null,
-  activeSources: null,
+  activeServices: null,
   checkUpdatesOnStartup: true,
-  refreshPricingOnStartup: true,
 }
 
 export interface SettingsState {
@@ -53,7 +36,9 @@ export function useSettings(): SettingsState {
   return ctx
 }
 
-export const SETTINGS_STORAGE_KEY = "chronotile-settings"
+/* v2 settings live under a new key: the v1 shape carried source paths and cost
+   preferences that no longer mean anything, so they are dropped, not migrated. */
+export const SETTINGS_STORAGE_KEY = "chronotile-settings-v2"
 
 export function loadSettings(): Settings {
   try {

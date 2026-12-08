@@ -30,14 +30,14 @@ import { useDashboard } from "@/state/dashboard-context"
 
 const callsConfig = {
   calls: { label: "Calls", color: "var(--chart-1)" },
-  errors: { label: "Errors", color: "var(--chart-5)" },
+  failed: { label: "Failed", color: "var(--chart-5)" },
 } satisfies ChartConfig
 
 const TOP_TOOLS = 15
 
 export function ToolsPage() {
-  const { rangeArgs, activePaths } = useDashboard()
-  const enabled = activePaths.length > 0
+  const { rangeArgs, activeServices } = useDashboard()
+  const enabled = activeServices.length > 0
   const redundancy = useQuery({
     queryKey: ["redundancy", rangeArgs],
     queryFn: () => api.redundancy(rangeArgs),
@@ -79,8 +79,8 @@ export function ToolsPage() {
                 {...chartSeriesAnimation}
               />
               <Bar
-                dataKey="errors"
-                fill="var(--color-errors)"
+                dataKey="failed"
+                fill="var(--color-failed)"
                 radius={2}
                 {...chartSeriesAnimation}
               />
@@ -99,8 +99,9 @@ export function ToolsPage() {
               <TableRow>
                 <TableHead>Tool</TableHead>
                 <TableHead className="text-right">Calls</TableHead>
-                <TableHead className="text-right">Completed</TableHead>
-                <TableHead className="text-right">Errors</TableHead>
+                <TableHead className="text-right">Succeeded</TableHead>
+                <TableHead className="text-right">Failed</TableHead>
+                <TableHead className="text-right">Unfinished</TableHead>
                 <TableHead className="text-right">Error rate</TableHead>
                 <TableHead className="text-right">p50</TableHead>
                 <TableHead className="text-right">p95</TableHead>
@@ -117,14 +118,17 @@ export function ToolsPage() {
                     {formatCount(tool.calls)}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {formatCount(tool.completed)}
+                    {formatCount(tool.succeeded)}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {formatCount(tool.errors)}
+                    {formatCount(tool.failed)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatCount(tool.unfinished)}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {tool.calls > 0
-                      ? `${((tool.errors / tool.calls) * 100).toFixed(1)}%`
+                      ? `${((tool.failed / tool.calls) * 100).toFixed(1)}%`
                       : "—"}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">

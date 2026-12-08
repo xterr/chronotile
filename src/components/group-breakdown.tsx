@@ -45,12 +45,11 @@ import { api, type GroupStat } from "@/lib/api"
 import {
   chartColor,
   formatCost,
-  formatCostMode,
   formatCount,
+  formatDuration,
   formatTokens,
-  resolveCost,
+  sumTokens,
 } from "@/lib/format"
-import { useSettings, type CostMode } from "@/state/settings-context"
 import { useDashboard } from "@/state/dashboard-context"
 
 const TOP_SERIES = 5
@@ -60,28 +59,18 @@ interface GroupBreakdownProps {
   title: string
 }
 
-function totalTokens(stat: GroupStat): number {
-  return (
-    stat.tokens.input +
-    stat.tokens.output +
-    stat.tokens.reasoning +
-    stat.tokens.cacheRead +
-    stat.tokens.cacheWrite
-  )
-}
-
 function groupLabel(stat: GroupStat): string {
   return stat.provider ? `${stat.provider}/${stat.key}` : stat.key
 }
 
-function StatCells({ stat, costMode }: { stat: GroupStat; costMode: CostMode }) {
+function StatCells({ stat }: { stat: GroupStat }) {
   return (
     <>
       <TableCell className="text-right tabular-nums">
-        {formatCostMode(stat, costMode)}
+        {formatCost(stat.cost)}
       </TableCell>
       <TableCell className="text-right tabular-nums">
-        {formatTokens(totalTokens(stat))}
+        {formatTokens(sumTokens(stat.tokens))}
       </TableCell>
       <TableCell className="text-right tabular-nums">
         {formatTokens(stat.tokens.output)}
@@ -90,7 +79,7 @@ function StatCells({ stat, costMode }: { stat: GroupStat; costMode: CostMode }) 
         {formatTokens(stat.tokens.reasoning)}
       </TableCell>
       <TableCell className="text-right tabular-nums">
-        {formatCount(stat.messages)}
+        {formatCount(stat.steps)}
       </TableCell>
       <TableCell className="text-right tabular-nums">
         {formatCount(stat.sessions)}
@@ -98,15 +87,17 @@ function StatCells({ stat, costMode }: { stat: GroupStat; costMode: CostMode }) 
       <TableCell className="text-right tabular-nums">
         {stat.p50OutputTps ? stat.p50OutputTps.toFixed(1) : "—"}
       </TableCell>
+      <TableCell className="text-right tabular-nums">
+        {stat.p50TtftMs !== null ? formatDuration(stat.p50TtftMs) : "—"}
+      </TableCell>
     </>
   )
 }
 
 export function GroupBreakdown({ groupBy, title }: GroupBreakdownProps) {
-  const { rangeArgs, activePaths } = useDashboard()
-  const { costMode, normalizeAgents } = useSettings().settings
+  const { rangeArgs, activeServices } = useDashboard()
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const enabled = activePaths.length > 0
+  const enabled = activeServices.length > 0
 
   const toggle = (key: string) =>
     setExpanded((current) => {
@@ -115,30 +106,30 @@ export function GroupBreakdown({ groupBy, title }: GroupBreakdownProps) {
       return next
     })
   const stats = useQuery({
-    queryKey: ["groupStats", rangeArgs, groupBy, normalizeAgents],
+    queryKey: ["groupStats", rangeArgs, groupBy],
     queryFn: () =>
       groupBy === "model"
         ? api.modelStats(rangeArgs)
-        : api.agentStats({ ...rangeArgs, normalizeAgents }),
+        : api.agentStats(rangeArgs),
     enabled,
   })
   const dailyByKey = useQuery({
-    queryKey: ["modelDaily", rangeArgs, groupBy],
-    queryFn: () => api.modelDaily({ ...rangeArgs, groupBy }),
+    queryKey: ["groupDaily", rangeArgs, groupBy],
+    queryFn: () => api.groupDaily({ ...rangeArgs, groupBy }),
     enabled,
   })
 
   const rows = useMemo(() => stats.data ?? [], [stats.data])
   const totalCost = useMemo(
-    () => rows.reduce((sum, row) => sum + resolveCost(row, costMode), 0),
-    [rows, costMode]
+    () => rows.reduce((sum, row) => sum + row.cost, 0),
+    [rows]
   )
 
   const { shareConfig, shareData } = useMemo(() => {
     const totals = new Map<string, number>()
     for (const stat of rows) {
       const name = groupLabel(stat)
-      totals.set(name, (totals.get(name) ?? 0) + resolveCost(stat, costMode))
+      totals.set(name, (totals.get(name) ?? 0) + stat.cost)
     }
     const config: ChartConfig = {}
     const data = [...totals.entries()]
@@ -156,13 +147,13 @@ export function GroupBreakdown({ groupBy, title }: GroupBreakdownProps) {
         }
       })
     return { shareConfig: config, shareData: data }
-  }, [rows, costMode])
+  }, [rows])
 
   const { areaConfig, areaData, areaKeys } = useMemo(() => {
     const points = dailyByKey.data ?? []
     const totals = new Map<string, number>()
     for (const p of points) {
-      totals.set(p.key, (totals.get(p.key) ?? 0) + resolveCost(p, costMode))
+      totals.set(p.key, (totals.get(p.key) ?? 0) + p.cost)
     }
     const top = [...totals.entries()]
       .sort((a, b) => b[1] - a[1])
@@ -173,7 +164,7 @@ export function GroupBreakdown({ groupBy, title }: GroupBreakdownProps) {
     for (const p of points) {
       const row = byDate.get(p.date) ?? { date: p.date }
       const key = keySet.has(p.key) ? p.key : "other"
-      row[key] = (Number(row[key]) || 0) + resolveCost(p, costMode)
+      row[key] = (Number(row[key]) || 0) + p.cost
       byDate.set(p.date, row)
     }
     const keys = [...top, "other"]
@@ -192,7 +183,7 @@ export function GroupBreakdown({ groupBy, title }: GroupBreakdownProps) {
       areaData,
       areaKeys: keys,
     }
-  }, [dailyByKey.data, costMode])
+  }, [dailyByKey.data])
 
   return (
     <div className="flex flex-col gap-4">
@@ -378,9 +369,10 @@ export function GroupBreakdown({ groupBy, title }: GroupBreakdownProps) {
                 <TableHead className="text-right">Tokens</TableHead>
                 <TableHead className="text-right">Output</TableHead>
                 <TableHead className="text-right">Reasoning</TableHead>
-                <TableHead className="text-right">Messages</TableHead>
+                <TableHead className="text-right">Steps</TableHead>
                 <TableHead className="text-right">Sessions</TableHead>
                 <TableHead className="text-right">p50 tok/s</TableHead>
+                <TableHead className="text-right">p50 TTFT</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -425,7 +417,7 @@ export function GroupBreakdown({ groupBy, title }: GroupBreakdownProps) {
                           ) : null}
                         </div>
                       </TableCell>
-                      <StatCells stat={stat} costMode={costMode} />
+                      <StatCells stat={stat} />
                     </TableRow>
                     {open
                       ? stat.variants.map((variant) => (
@@ -441,7 +433,7 @@ export function GroupBreakdown({ groupBy, title }: GroupBreakdownProps) {
                                 {variant.variant ?? "default"}
                               </Badge>
                             </TableCell>
-                            <StatCells stat={variant} costMode={costMode} />
+                            <StatCells stat={variant} />
                           </TableRow>
                         ))
                       : null}
