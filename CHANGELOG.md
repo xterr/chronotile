@@ -11,6 +11,7 @@ All notable changes to this project are documented here.
 ### Miscellaneous
 
 - Release 2.1.0
+- Release 2.2.0
 
 ## [2.1.0] - 2026-12-08
 
