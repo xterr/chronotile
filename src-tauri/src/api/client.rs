@@ -11,7 +11,9 @@ use serde_json::Value;
 
 pub use super::error::ApiError;
 use super::message::Message;
-use super::types::{Envelope, Info, ModelInfo, Page, Project, Registration, SessionInfo};
+use super::types::{
+    Envelope, FileDiffStat, Info, Job, ModelInfo, Page, Pending, Project, Registration, SessionInfo,
+};
 
 /// The list endpoints reject anything larger with HTTP 400.
 pub const PAGE_LIMIT: usize = 200;
@@ -233,6 +235,53 @@ impl ApiClient {
         let body: Envelope<BTreeMap<String, IgnoredAny>> =
             self.get(self.url(&["api", "session", "active"])).await?;
         Ok(body.data.into_keys().collect())
+    }
+
+    /// Ids of a session's pending permission requests (`what = "permission"`)
+    /// or forms (`what = "form"`).
+    pub async fn pending(&self, session_id: &str, what: &str) -> Result<Vec<String>, ApiError> {
+        let body: Envelope<Vec<Value>> = self
+            .get(self.url(&["api", "session", session_id, what]))
+            .await?;
+        Ok(parse_items::<Pending>(body.data)
+            .into_iter()
+            .map(|pending| pending.id)
+            .collect())
+    }
+
+    /// Running background jobs of the service (an experimental endpoint).
+    pub async fn running_jobs(&self, session_id: Option<&str>) -> Result<Vec<Job>, ApiError> {
+        let mut url = self.url(&["api", "experimental", "job"]);
+        {
+            let mut pairs = url.query_pairs_mut();
+            pairs.append_pair("status", "running");
+            if let Some(session) = session_id {
+                pairs.append_pair("sessionID", session);
+            }
+        }
+        let body: Envelope<Vec<Value>> = self.get(url).await?;
+        Ok(parse_items(body.data))
+    }
+
+    /// Per-file line counts of the changes between the turns of two user
+    /// messages, with hunks only (no surrounding context).
+    pub async fn diff(
+        &self,
+        session_id: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<FileDiffStat>, ApiError> {
+        let mut url = self.url(&["api", "session", session_id, "diff"]);
+        {
+            let mut pairs = url.query_pairs_mut();
+            pairs.append_pair("from", from);
+            if to != from {
+                pairs.append_pair("to", to);
+            }
+            pairs.append_pair("context", "0");
+        }
+        let body: Envelope<Vec<Value>> = self.get(url).await?;
+        Ok(parse_items(body.data))
     }
 
     /// One page of a session's messages in ascending order.

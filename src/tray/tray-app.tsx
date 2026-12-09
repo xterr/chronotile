@@ -1,17 +1,27 @@
 import { emitTo } from "@tauri-apps/api/event"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 
-import { OPEN_SESSION_EVENT, api, type SessionRow } from "@/lib/api"
+import type { Page } from "@/components/app-sidebar"
+import {
+  OPEN_PAGE_EVENT,
+  OPEN_SESSION_EVENT,
+  api,
+  type SessionRow,
+} from "@/lib/api"
 import { NowCard, TodayCard } from "@/tray/cards"
 import { ModelStrip } from "@/tray/model-strip"
 import { RunningList } from "@/tray/running-list"
 import { TrayFooter } from "@/tray/tray-footer"
 import { useTraySnapshot } from "@/tray/use-tray-snapshot"
 
-async function openApp(session?: SessionRow): Promise<void> {
+async function openApp(target?: { session: SessionRow } | { page: Page }) {
   try {
     await api.showMainWindow()
-    if (session) await emitTo("main", OPEN_SESSION_EVENT, session)
+    if (target && "session" in target) {
+      await emitTo("main", OPEN_SESSION_EVENT, target.session)
+    } else if (target) {
+      await emitTo("main", OPEN_PAGE_EVENT, target.page)
+    }
   } finally {
     await getCurrentWindow().hide()
   }
@@ -32,7 +42,9 @@ export function TrayApp() {
       <ModelStrip models={snapshot.models} tokens={snapshot.today.tokens} />
       <RunningList
         sessions={snapshot.now.running}
-        onOpen={(session) => void openApp(session)}
+        total={snapshot.now.runningCount}
+        onOpen={(session) => void openApp({ session })}
+        onShowAll={() => void openApp({ page: "sessions" })}
       />
       <div className="mt-auto">
         <TrayFooter

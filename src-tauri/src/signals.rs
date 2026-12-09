@@ -11,6 +11,8 @@ use crate::sync::Signals;
 pub const DATA_CHANGED: &str = "chronotile://data-changed";
 pub const SERVICES_CHANGED: &str = "chronotile://services-changed";
 pub const LIVE_CHANGED: &str = "chronotile://live-changed";
+/// Not debounced: a session started or stopped waiting on the user.
+pub const ATTENTION_CHANGED: &str = "chronotile://attention-changed";
 const DATA_DEBOUNCE: Duration = Duration::from_secs(1);
 const LIVE_DEBOUNCE: Duration = Duration::from_secs(2);
 
@@ -63,5 +65,11 @@ impl<R: Runtime> Signals for TauriSignals<R> {
 
     fn live_changed(&self) {
         let _ = self.live.send(());
+    }
+
+    fn attention_changed(&self) {
+        if let Err(err) = self.app.emit(ATTENTION_CHANGED, ()) {
+            log::warn!("could not emit {ATTENTION_CHANGED}: {err}");
+        }
     }
 }

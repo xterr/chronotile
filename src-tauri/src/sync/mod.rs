@@ -2,6 +2,7 @@
 //! 5-minute fallback sync and the 10-minute reconcile.
 
 pub mod activity;
+pub mod attention;
 pub mod dirty;
 pub mod facts;
 pub mod fold;
@@ -29,6 +30,7 @@ use crate::cache::{self, Cache};
 use crate::error::{blocking, AppError, AppResult};
 use crate::service::{Registry, ServiceDef};
 use activity::Activity;
+use attention::Attention;
 
 const FALLBACK_INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// Every second fallback tick also reconciles deletions (every 10 minutes).
@@ -42,6 +44,8 @@ pub trait Signals: Send + Sync + 'static {
     fn services_changed(&self);
     /// Live activity was recorded (debounced by the implementation).
     fn live_changed(&self);
+    /// A session started or stopped waiting on the user.
+    fn attention_changed(&self);
 }
 
 /// Background machinery of one service.
@@ -72,6 +76,7 @@ pub struct Engine {
     signals: Arc<dyn Signals>,
     workers: Mutex<HashMap<String, Arc<Worker>>>,
     activity: Arc<Activity>,
+    attention: Arc<Attention>,
 }
 
 impl Engine {
@@ -88,6 +93,7 @@ impl Engine {
             signals,
             workers: Mutex::new(HashMap::new()),
             activity: Arc::new(Activity::default()),
+            attention: Arc::new(Attention::default()),
         })
     }
 
@@ -98,6 +104,11 @@ impl Engine {
     /// Generated tokens per minute across every service (never persisted).
     pub fn activity(&self) -> Arc<Activity> {
         self.activity.clone()
+    }
+
+    /// What running sessions wait on (never persisted).
+    pub fn attention(&self) -> Arc<Attention> {
+        self.attention.clone()
     }
 
     fn workers(&self) -> Vec<Arc<Worker>> {

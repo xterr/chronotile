@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "2.1.0"
+version = "2.2.0"
 description = "Chronotile - OpenCode usage analytics"
 authors = ["xterr design"]
 license = ""
@@ -42,3 +42,4 @@ base64 = "0.22"
 tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.4.0"
 tauri-plugin-positioner = { version = "2.4.0", features = ["tray-icon"] }
+ab_glyph = "0.2.32"

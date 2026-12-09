@@ -31,8 +31,12 @@ export const SERVICES_CHANGED_EVENT = "chronotile://services-changed"
 export const DATA_CHANGED_EVENT = "chronotile://data-changed"
 /** Emitted (debounced) by the backend when live token activity was recorded. */
 export const LIVE_CHANGED_EVENT = "chronotile://live-changed"
+/** Emitted when a session starts or stops waiting on the user. */
+export const ATTENTION_CHANGED_EVENT = "chronotile://attention-changed"
 /** Sent by the tray popover to the main window; the payload is a `SessionRow`. */
 export const OPEN_SESSION_EVENT = "chronotile://open-session"
+/** Sent by the tray popover to the main window; the payload is a page id. */
+export const OPEN_PAGE_EVENT = "chronotile://open-page"
 
 export type ServiceStatus =
   "online" | "offline" | "unauthorized" | "incompatible"
@@ -214,6 +218,45 @@ export interface FileStat {
   touches: number
 }
 
+/** Net lines changed, from the first snapshot of a range to its last. */
+export interface Churn {
+  files: number
+  additions: number
+  deletions: number
+}
+
+/** Churn summed over root sessions in range. */
+export interface ChurnTotals extends Churn {
+  sessions: number
+}
+
+export interface ProjectAttention {
+  projectId: string
+  name: string
+  permissions: number
+  questions: number
+  p50WaitMs: number | null
+}
+
+/** Recorded live while Chronotile runs; never backfilled. */
+export interface AttentionStats {
+  permissions: number
+  questions: number
+  rejected: number
+  always: number
+  cancelled: number
+  p50WaitMs: number | null
+  p90WaitMs: number | null
+  projects: ProjectAttention[]
+}
+
+export interface JobView {
+  kind: "shell" | "subagent" | (string & {})
+  title: string
+  agent: string | null
+  started: number
+}
+
 export type SessionOutcome = "succeeded" | "failed" | "interrupted"
 
 export interface SessionRow {
@@ -233,6 +276,17 @@ export interface SessionRow {
   timeCreated: number
   timeUpdated: number
   childCount: number
+  /** Null until synced, or when the session changed no files. */
+  churn: Churn | null
+}
+
+/** A running session in the tray, with what it waits on and its jobs. */
+export interface RunningRow extends SessionRow {
+  /** Waiting on the user; a permission wins over a question. */
+  waiting: "permission" | "question" | null
+  /** Retrying a failed provider call: the attempt number. */
+  retry: number | null
+  jobs: { shells: number; subagents: number; other: number }
 }
 
 export interface ListSessionsArgs {
@@ -299,10 +353,12 @@ export interface TraySnapshot {
     hourly: number[]
   }
   now: {
-    /** Newest activity first, at most 3. */
-    running: SessionRow[]
+    /** Waiting sessions first, then newest activity; at most 5. */
+    running: RunningRow[]
     /** Every running session across the selected online services. */
     runningCount: number
+    /** Running sessions waiting on the user. */
+    waitingCount: number
     /** 15 entries, oldest first; the last is the current minute. */
     generatedPerMinute: number[]
   }
@@ -350,11 +406,17 @@ export const api = {
     invoke<SessionCostStats>("get_session_costs", { ...args }),
   fileStats: (args: RangeArgs) =>
     invoke<FileStat[]>("get_file_stats", { ...args }),
+  churnTotals: (args: RangeArgs) =>
+    invoke<ChurnTotals>("get_churn_totals", { ...args }),
+  attentionStats: (args: RangeArgs) =>
+    invoke<AttentionStats>("get_attention_stats", { ...args }),
 
   listSessions: (args: ListSessionsArgs) =>
     invoke<SessionPage>("list_sessions", { ...args }),
   sessionMessages: (args: SessionMessagesArgs) =>
     invoke<MessagePage>("get_session_messages", { ...args }),
+  sessionJobs: (serviceKey: string, sessionId: string) =>
+    invoke<JobView[]>("get_session_jobs", { serviceKey, sessionId }),
 
   traySnapshot: (services: string[]) =>
     invoke<TraySnapshot>("get_tray_snapshot", { services }),

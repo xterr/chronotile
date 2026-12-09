@@ -1,5 +1,6 @@
 //! `get_tray_snapshot`: today's spend and model mix from the cache, the
-//! sessions running now from the live API, and the in-memory activity window.
+//! sessions running now from the live API, and the in-memory activity
+//! window and attention flags.
 
 use std::sync::Arc;
 
@@ -10,12 +11,12 @@ use crate::cache;
 use crate::cache::read::tray::{self, Clock, ModelCost, Today};
 use crate::error::{blocking, AppResult};
 use crate::service::ServiceStatus;
-use crate::sessions::{running, SessionRow};
+use crate::sessions::running::{self, FlagMap, RunningRow};
 use crate::sync::activity::WINDOW_MINUTES;
 use crate::sync::Engine;
 
 /// Rows of the popover's running list.
-const RUNNING_ROWS: usize = 3;
+const RUNNING_ROWS: usize = 5;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,8 +30,10 @@ pub struct TraySnapshot {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Now {
-    pub running: Vec<SessionRow>,
+    pub running: Vec<RunningRow>,
     pub running_count: usize,
+    /// Running sessions waiting on the user (permission or question).
+    pub waiting_count: usize,
     pub generated_per_minute: [u64; WINDOW_MINUTES],
 }
 
@@ -71,9 +74,14 @@ pub async fn tray_snapshot(engine: &Arc<Engine>, keys: &[String]) -> AppResult<T
             tray::models(&conn, &ids, clock)?,
         ))
     });
+    let attention = engine.attention();
+    let flags: FlagMap = online
+        .iter()
+        .map(|key| (key.clone(), attention.flags(key)))
+        .collect();
     let (cached, running) = tokio::join!(
         cached,
-        running::running(engine.cache(), &clients, RUNNING_ROWS)
+        running::running(engine.cache(), &clients, &flags, RUNNING_ROWS)
     );
     let ((today, models), running) = (cached?, running?);
     Ok(TraySnapshot {
@@ -81,6 +89,7 @@ pub async fn tray_snapshot(engine: &Arc<Engine>, keys: &[String]) -> AppResult<T
         now: Now {
             running: running.rows,
             running_count: running.count,
+            waiting_count: running.waiting,
             generated_per_minute: engine.activity().per_minute(clock.now),
         },
         models,

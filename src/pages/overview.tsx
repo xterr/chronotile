@@ -64,6 +64,11 @@ export function OverviewPage() {
     queryFn: () => api.overview(rangeArgs),
     enabled,
   })
+  const churn = useQuery({
+    queryKey: ["churnTotals", rangeArgs],
+    queryFn: () => api.churnTotals(rangeArgs),
+    enabled,
+  })
   const daily = useQuery({
     queryKey: ["dailySeries", rangeArgs],
     queryFn: () => api.dailySeries(rangeArgs),
@@ -171,7 +176,7 @@ export function OverviewPage() {
           than the viewport because collapsing the sidebar changes the space
           available here by 200px at an unchanged window size. */}
       <div className="@container/stats flex flex-col gap-3">
-        <div className="grid gap-3 @2xl/stats:grid-cols-2">
+        <div className="grid gap-3 @2xl/stats:grid-cols-2 @5xl/stats:grid-cols-3">
           <StatCard
             emphasis="primary"
             label="Total cost"
@@ -192,6 +197,30 @@ export function OverviewPage() {
             hint={
               data
                 ? `${(cacheHit * 100).toFixed(1)}% served from cache`
+                : undefined
+            }
+          />
+          {/* Spans the row while the headline cards sit two abreast, so it
+              never wraps into an orphan. */}
+          <StatCard
+            emphasis="primary"
+            label="Code changes"
+            className="@2xl/stats:col-span-2 @5xl/stats:col-span-1"
+            value={
+              churn.data ? (
+                <span className="flex items-baseline gap-3">
+                  <span className="text-success">
+                    +{formatCount(churn.data.additions)}
+                  </span>
+                  <span className="text-destructive">
+                    −{formatCount(churn.data.deletions)}
+                  </span>
+                </span>
+              ) : null
+            }
+            hint={
+              churn.data
+                ? `${formatCount(churn.data.files)} ${churn.data.files === 1 ? "file" : "files"} across ${formatCount(churn.data.sessions)} ${churn.data.sessions === 1 ? "session" : "sessions"}`
                 : undefined
             }
           />

@@ -4,7 +4,8 @@
 use std::collections::HashSet;
 
 use super::facts::{
-    floor_hour, ContextLimits, Metric, SessionFacts, SkillAgg, Usage, UsageKey, COMPACTION_AGENT,
+    floor_hour, ContextLimits, Metric, SessionFacts, SkillAgg, TurnSpan, Usage, UsageKey,
+    COMPACTION_AGENT,
 };
 use crate::api::message::{Assistant, AssistantContent, Compaction, Idle, Message, User};
 use crate::api::types::{ModelRef, StructuredError};
@@ -23,6 +24,11 @@ pub struct Folder<'a> {
     /// Skills attached by the last user message; a following `skill`
     /// activation for the same id is the same load and is not re-counted.
     attached: HashSet<String>,
+    /// First and last user message (id, time): the turns `GET /diff` spans.
+    first_user: Option<(String, i64)>,
+    last_user: Option<(String, i64)>,
+    /// A finished step reported changed files in its snapshot.
+    snapshot_files: bool,
 }
 
 impl<'a> Folder<'a> {
@@ -32,10 +38,27 @@ impl<'a> Folder<'a> {
             limits,
             facts: SessionFacts::default(),
             attached: HashSet::new(),
+            first_user: None,
+            last_user: None,
+            snapshot_files: false,
         }
     }
 
-    pub fn finish(self) -> SessionFacts {
+    pub fn finish(mut self) -> SessionFacts {
+        let edited = self
+            .facts
+            .files
+            .values()
+            .any(|file| file.edits + file.writes > 0);
+        if self.snapshot_files || edited {
+            if let (Some((first, _)), Some((last, last_at))) = (self.first_user, self.last_user) {
+                self.facts.turns = Some(TurnSpan {
+                    first,
+                    last,
+                    last_at,
+                });
+            }
+        }
         self.facts
     }
 
@@ -150,6 +173,13 @@ impl<'a> Folder<'a> {
             self.error(hour, "message", &err.kind, &err.message);
             self.event(hour, format!("error:{}", err.kind), 1);
         }
+        if message
+            .snapshot
+            .as_ref()
+            .is_some_and(|snapshot| !snapshot.files.is_empty())
+        {
+            self.snapshot_files = true;
+        }
         if let Some(retry) = &message.retry {
             self.event(hour, "retry".to_string(), retry.attempt);
         }
@@ -162,6 +192,11 @@ impl<'a> Folder<'a> {
 
     fn user(&mut self, user: &User) {
         let ts = user.time.created;
+        if !user.id.is_empty() {
+            let turn = (user.id.clone(), ts);
+            self.first_user.get_or_insert_with(|| turn.clone());
+            self.last_user = Some(turn);
+        }
         if self.is_root {
             *self.facts.prompts.entry(floor_hour(ts)).or_default() += 1;
         }

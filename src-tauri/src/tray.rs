@@ -8,18 +8,20 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use chrono::Local;
+use tauri::image::Image;
 use tauri::menu::{MenuBuilder, MenuItem, MenuItemBuilder};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::window::{Effect, EffectState, EffectsBuilder};
 use tauri::{
     AppHandle, Listener, Manager, Runtime, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
 };
 use tauri_plugin_positioner::{Position, WindowExt};
 
+use crate::badge::{self, Canvas};
 use crate::cache;
 use crate::cache::read::tray::{today, Clock};
 use crate::error::{blocking, AppResult};
-use crate::signals::DATA_CHANGED;
+use crate::signals::{ATTENTION_CHANGED, DATA_CHANGED};
 use crate::sync::Engine;
 
 const MAIN: &str = "main";
@@ -158,7 +160,7 @@ fn create_popover<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     };
     WebviewWindowBuilder::new(app, POPOVER, WebviewUrl::App("tray.html".into()))
         .title("Chronotile")
-        .inner_size(340.0, 330.0)
+        .inner_size(340.0, 414.0)
         .resizable(false)
         .decorations(false)
         .transparent(true)
@@ -202,6 +204,40 @@ fn refresh_today<R: Runtime>(engine: Arc<Engine>, item: MenuItem<R>) {
     });
 }
 
+/// The icon without a badge, kept to redraw the badge from.
+struct BaseIcon {
+    canvas: Canvas,
+    template: bool,
+}
+
+/// Shows how many sessions wait on the user: a badge on the icon and the tooltip.
+fn show_waiting<R: Runtime>(tray: &TrayIcon<R>, base: &BaseIcon, waiting: usize) {
+    let icon = if waiting == 0 {
+        Image::new_owned(
+            base.canvas.rgba.clone(),
+            base.canvas.width,
+            base.canvas.height,
+        )
+    } else {
+        let drawn = badge::draw(&base.canvas, waiting, base.template);
+        Image::new_owned(drawn.rgba, drawn.width, drawn.height)
+    };
+    let tooltip = match waiting {
+        0 => "Chronotile".to_string(),
+        1 => "Chronotile: 1 session waiting for you".to_string(),
+        n => format!("Chronotile: {n} sessions waiting for you"),
+    };
+    let shown = if base.template {
+        tray.set_icon_templated(Some(icon))
+    } else {
+        tray.set_icon(Some(icon))
+    };
+    let result = shown.and_then(|()| tray.set_tooltip(Some(tooltip)));
+    if let Err(err) = result {
+        log::warn!("could not update the tray icon: {err}");
+    }
+}
+
 /// Creates the tray icon and, except on Linux, the popover window.
 pub fn setup<R: Runtime>(app: &AppHandle<R>, engine: Arc<Engine>) -> tauri::Result<()> {
     let today_item = if cfg!(target_os = "linux") {
@@ -219,22 +255,45 @@ pub fn setup<R: Runtime>(app: &AppHandle<R>, engine: Arc<Engine>) -> tauri::Resu
         .separator()
         .text(QUIT_ID, "Quit Chronotile")
         .build()?;
-    let builder = if cfg!(target_os = "macos") {
-        TrayIconBuilder::new().icon_templated(tauri::include_image!("icons/tray-template.png"))
+    let template = cfg!(target_os = "macos");
+    let icon = if template {
+        Some(tauri::include_image!("icons/tray-template.png"))
     } else {
-        match app.default_window_icon() {
-            Some(icon) => TrayIconBuilder::new().icon(icon.clone()),
-            None => TrayIconBuilder::new(),
-        }
+        app.default_window_icon().cloned()
+    };
+    let base = icon.as_ref().map(|icon| BaseIcon {
+        canvas: Canvas {
+            rgba: icon.rgba().to_vec(),
+            width: icon.width(),
+            height: icon.height(),
+        },
+        template,
+    });
+    let builder = match icon {
+        Some(icon) if template => TrayIconBuilder::new().icon_templated(icon),
+        Some(icon) => TrayIconBuilder::new().icon(icon),
+        None => TrayIconBuilder::new(),
     };
     let menu_engine = engine.clone();
-    builder
+    let tray = builder
         .tooltip("Chronotile")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| on_menu_event(app, event.id().as_ref(), &menu_engine))
         .on_tray_icon_event(|tray, event| on_icon_event(tray.app_handle(), &event))
         .build(app)?;
+    if let Some(base) = base {
+        let attention = engine.attention();
+        let shown = Mutex::new(0);
+        app.listen(ATTENTION_CHANGED, move |_| {
+            let waiting = attention.waiting();
+            let mut last = shown.lock().unwrap_or_else(PoisonError::into_inner);
+            if *last != waiting {
+                *last = waiting;
+                show_waiting(&tray, &base, waiting);
+            }
+        });
+    }
     match today_item {
         // Linux: no popover, the menu shows today's spend instead.
         Some(item) => {

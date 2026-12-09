@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here.
 
+## [2.2.0] - 2026-12-09
+
+### Features
+
+- Flag sessions waiting on you in the tray and add code-change stats
+
+### Miscellaneous
+
+- Release 2.1.0
+
 ## [2.1.0] - 2026-12-08
 
 ### Features

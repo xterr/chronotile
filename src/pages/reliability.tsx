@@ -30,7 +30,12 @@ import {
 } from "@/components/ui/chart"
 import { useQuery } from "@tanstack/react-query"
 import { api } from "@/lib/api"
-import { chartColor, formatCount, formatPercent } from "@/lib/format"
+import {
+  chartColor,
+  formatCount,
+  formatDuration,
+  formatPercent,
+} from "@/lib/format"
 import { useDashboard } from "@/state/dashboard-context"
 
 export function ReliabilityPage() {
@@ -56,6 +61,14 @@ export function ReliabilityPage() {
     queryFn: () => api.errorDetails(rangeArgs),
     enabled,
   })
+  const attention = useQuery({
+    queryKey: ["attentionStats", rangeArgs],
+    queryFn: () => api.attentionStats(rangeArgs),
+    enabled,
+  })
+  const asks = attention.data
+    ? attention.data.permissions + attention.data.questions
+    : 0
 
   const data = report.data
   const totalErrors = data?.errors.reduce((sum, e) => sum + e.count, 0) ?? 0
@@ -175,6 +188,86 @@ export function ReliabilityPage() {
       ) : null}
       {details.data && details.data.length > 0 ? (
         <Card>
+      {attention.data && asks > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Waiting on you</CardTitle>
+            <CardDescription>
+              Permission requests and questions, and how long a reply took.
+              Recorded live while Chronotile runs.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <StatCard
+                label="Permission requests"
+                value={formatCount(attention.data.permissions)}
+                hint={
+                  attention.data.permissions > 0
+                    ? `${formatCount(attention.data.rejected)} rejected · ${formatCount(attention.data.always)} always`
+                    : undefined
+                }
+              />
+              <StatCard
+                label="Questions"
+                value={formatCount(attention.data.questions)}
+                hint={
+                  attention.data.cancelled > 0
+                    ? `${formatCount(attention.data.cancelled)} dismissed`
+                    : undefined
+                }
+              />
+              <StatCard
+                label="Median reply"
+                value={
+                  attention.data.p50WaitMs !== null
+                    ? formatDuration(attention.data.p50WaitMs)
+                    : "—"
+                }
+              />
+              <StatCard
+                label="p90 reply"
+                value={
+                  attention.data.p90WaitMs !== null
+                    ? formatDuration(attention.data.p90WaitMs)
+                    : "—"
+                }
+                hint="1 in 10 waited longer"
+              />
+            </div>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Project</TableHead>
+                  <TableHead className="text-right">Permissions</TableHead>
+                  <TableHead className="text-right">Questions</TableHead>
+                  <TableHead className="text-right">Median reply</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {attention.data.projects.slice(0, 25).map((project) => (
+                  <TableRow key={project.projectId}>
+                    <TableCell className="font-medium">
+                      {project.name}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatCount(project.permissions)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatCount(project.questions)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {project.p50WaitMs !== null
+                        ? formatDuration(project.p50WaitMs)
+                        : "—"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      ) : null}
           <CardHeader>
             <CardTitle>What actually failed</CardTitle>
             <CardDescription>

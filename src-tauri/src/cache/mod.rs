@@ -81,6 +81,20 @@ pub fn synced_sessions(
     rows.collect()
 }
 
+/// The project of a cached session.
+pub fn session_project(
+    conn: &Connection,
+    service_id: i64,
+    session_id: &str,
+) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT project_id FROM session WHERE service_id = ?1 AND session_id = ?2",
+        params![service_id, session_id],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
 pub fn context_limits(conn: &Connection, service_id: i64) -> rusqlite::Result<ContextLimits> {
     let mut stmt =
         conn.prepare("SELECT provider, model, context FROM model_rate WHERE service_id = ?1")?;

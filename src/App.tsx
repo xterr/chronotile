@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { useTauriEvent } from "@/hooks/use-tauri-event"
-import { OPEN_SESSION_EVENT, type SessionRow } from "@/lib/api"
+import { OPEN_PAGE_EVENT, OPEN_SESSION_EVENT, type SessionRow } from "@/lib/api"
 import { DRAG_REGION, GLASS } from "@/lib/platform"
 import { ActivityPage } from "@/pages/activity"
 import { AgentsPage } from "@/pages/agents"
@@ -57,6 +57,8 @@ function Shell() {
   const [page, setPage] = useState<Page>("overview")
   const [scrolled, setScrolled] = useState(false)
   const { services, loadingServices } = useDashboard()
+  // The tray's "Show more" opens a page here.
+  useTauriEvent<Page>(OPEN_PAGE_EVENT, setPage)
   /* Analytics read the local cache, so they stay useful while a service is
      offline. Only a setup with nothing running and nothing cached is empty. */
   const empty =

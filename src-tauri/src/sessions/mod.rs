@@ -39,6 +39,9 @@ pub struct SessionRow {
     pub time_created: i64,
     pub time_updated: i64,
     pub child_count: i64,
+    /// Net lines changed, from the cache; `None` until synced or when the
+    /// session changed no files.
+    pub churn: Option<cached::ChurnView>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -57,11 +60,12 @@ pub struct ListQuery {
     pub limit: usize,
 }
 
-/// Cache lookups that decorate a row: project names and child counts.
+/// Cache lookups that decorate a row: project names, child counts, churn.
 #[derive(Default)]
 struct Decorations {
     projects: HashMap<String, String>,
     children: HashMap<String, i64>,
+    churn: HashMap<String, cached::ChurnView>,
 }
 
 fn row(def: &ServiceDef, info: SessionInfo, decorations: &Decorations) -> SessionRow {
@@ -80,6 +84,7 @@ fn row(def: &ServiceDef, info: SessionInfo, decorations: &Decorations) -> Sessio
         service_key: def.key.clone(),
         service_name: def.name.clone(),
         child_count: decorations.children.get(&info.id).copied().unwrap_or(0),
+        churn: decorations.churn.get(&info.id).copied(),
         title: info.title.unwrap_or_default(),
         model: info.model.filter(|m| !m.id.is_empty()).map(|m| m.label()),
         tokens: info.tokens.map_or(0, |t| t.total()),
@@ -108,7 +113,12 @@ async fn decorations(cache: Arc<Cache>, key: String, ids: Vec<String>) -> AppRes
             .collect();
         let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
         let children = cached::child_counts(&conn, service_id, &refs)?;
-        Ok(Decorations { projects, children })
+        let churn = cached::churn(&conn, service_id, &refs)?;
+        Ok(Decorations {
+            projects,
+            children,
+            churn,
+        })
     })
     .await
 }

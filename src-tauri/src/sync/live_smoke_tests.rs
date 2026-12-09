@@ -36,6 +36,7 @@ impl Signals for Counting {
         self.services.fetch_add(1, Ordering::SeqCst);
     }
     fn live_changed(&self) {}
+    fn attention_changed(&self) {}
 }
 
 #[tokio::test(flavor = "multi_thread")]

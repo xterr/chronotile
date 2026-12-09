@@ -130,11 +130,17 @@ export function NowCard({ now }: { now: TraySnapshot["now"] }) {
         )
       }
       detail={
-        lead
-          ? [lead.agent, lead.model && shortModel(lead.model)]
-              .filter(Boolean)
-              .join(" · ")
-          : "last 15 minutes"
+        now.waitingCount > 0 ? (
+          <span className="font-medium text-warning">
+            {now.waitingCount} waiting for you
+          </span>
+        ) : lead ? (
+          [lead.agent, lead.model && shortModel(lead.model)]
+            .filter(Boolean)
+            .join(" · ")
+        ) : (
+          "last 15 minutes"
+        )
       }
       chart={<SparkArea values={now.generatedPerMinute} className="h-full" />}
       caption="generated tok/min"

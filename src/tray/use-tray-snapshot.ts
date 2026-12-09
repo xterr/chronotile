@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 
 import { useTauriEvent } from "@/hooks/use-tauri-event"
 import {
+  ATTENTION_CHANGED_EVENT,
   DATA_CHANGED_EVENT,
   LIVE_CHANGED_EVENT,
   SERVICES_CHANGED_EVENT,
@@ -22,8 +23,8 @@ async function selectedServices(): Promise<string[]> {
 
 /**
  * The latest tray snapshot. The backend pushes changes, so this refetches on
- * mount, when the popover gains focus, and on the data, live and services
- * events; never on a timer. The previous snapshot stays on screen while a
+ * mount, when the popover gains focus, and on the data, live, services and
+ * attention events; never on a timer. The previous snapshot stays on screen while a
  * refresh is in flight, and refreshes requested meanwhile collapse into one.
  */
 export function useTraySnapshot(): TraySnapshot | null {
@@ -66,6 +67,7 @@ export function useTraySnapshot(): TraySnapshot | null {
   useTauriEvent(DATA_CHANGED_EVENT, refresh)
   useTauriEvent(LIVE_CHANGED_EVENT, refresh)
   useTauriEvent(SERVICES_CHANGED_EVENT, refresh)
+  useTauriEvent(ATTENTION_CHANGED_EVENT, refresh)
 
   return snapshot
 }

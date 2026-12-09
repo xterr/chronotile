@@ -77,6 +77,15 @@ pub struct Assistant {
     pub error: Option<StructuredError>,
     #[serde(default)]
     pub retry: Option<Retry>,
+    #[serde(default)]
+    pub snapshot: Option<Snapshot>,
+}
+
+/// The files a step changed; only their number is read.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Snapshot {
+    #[serde(default)]
+    pub files: Vec<serde::de::IgnoredAny>,
 }
 
 impl Assistant {
