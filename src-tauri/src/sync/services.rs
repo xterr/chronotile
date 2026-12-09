@@ -11,14 +11,19 @@ use crate::service::store::ManualEntry;
 use crate::service::{Service, ServiceDef};
 
 impl Engine {
-    /// Deletes every cached row of a service (no-op when it has none).
-    async fn delete_rows(&self, key: &str) -> AppResult<()> {
+    /// Deletes every cached row of a service (no-op when it has none). With
+    /// `keep_live`, its id and live-recorded attention counts stay.
+    async fn delete_rows(&self, key: &str, keep_live: bool) -> AppResult<()> {
         let cache = self.cache.clone();
         let owned = key.to_string();
         blocking(move || {
             let mut conn = cache.connect()?;
             if let Some(id) = cache::find_service_id(&conn, &owned)? {
-                write::delete_service(&mut conn, id)?;
+                if keep_live {
+                    write::clear_service(&mut conn, id)?;
+                } else {
+                    write::delete_service(&mut conn, id)?;
+                }
             }
             Ok(())
         })
@@ -29,7 +34,7 @@ impl Engine {
     pub async fn rebuild(self: &Arc<Self>, key: &str) -> AppResult<()> {
         let worker = self.worker(key)?;
         let _guard = worker.lock.lock().await;
-        self.delete_rows(key).await?;
+        self.delete_rows(key, true).await?;
         self.signals.data_changed();
         self.sync_locked(&worker, true).await
     }
@@ -64,7 +69,7 @@ impl Engine {
             Some(worker) => Some(worker.lock.lock().await),
             None => None,
         };
-        self.delete_rows(key).await?;
+        self.delete_rows(key, false).await?;
         self.registry.forget(key);
         self.signals.services_changed();
         self.signals.data_changed();

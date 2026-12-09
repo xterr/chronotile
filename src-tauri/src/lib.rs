@@ -1,4 +1,6 @@
 mod api;
+#[cfg(desktop)]
+mod badge;
 mod cache;
 mod commands;
 mod error;
@@ -154,6 +156,9 @@ pub fn run() {
             commands::get_context_health,
             commands::get_session_costs,
             commands::get_file_stats,
+            commands::get_churn_totals,
+            commands::get_attention_stats,
+            commands::get_session_jobs,
             commands::list_sessions,
             commands::get_session_messages,
             commands::get_tray_snapshot,

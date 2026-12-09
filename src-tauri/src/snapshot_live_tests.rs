@@ -37,6 +37,7 @@ impl Signals for Quiet {
     fn data_changed(&self) {}
     fn services_changed(&self) {}
     fn live_changed(&self) {}
+    fn attention_changed(&self) {}
 }
 
 /// Today's overview cost of all cached services, for [local midnight, now).
@@ -137,13 +138,39 @@ async fn tray_snapshot_live_matches_the_overview_and_the_active_endpoint() {
         }
         if active_before == active_after {
             assert_eq!(snapshot.now.running_count, active_before);
-            assert!(snapshot.now.running.len() <= 3.min(active_before));
+            assert!(snapshot.now.running.len() <= 5.min(active_before));
             checked.1 = true;
         }
         if checked == (true, true) {
+            let jobs = snapshot
+                .now
+                .running
+                .iter()
+                .fold((0, 0), |(shells, subagents), row| {
+                    (shells + row.jobs.shells, subagents + row.jobs.subagents)
+                });
+            println!(
+                "waiting {}, row jobs (shells, subagents) {jobs:?}, rows with churn {}",
+                snapshot.now.waiting_count,
+                snapshot
+                    .now
+                    .running
+                    .iter()
+                    .filter(|row| row.session.churn.is_some())
+                    .count()
+            );
             break;
         }
     }
+    let conn = cache.connect().expect("connect");
+    let ids = cache::service_ids(&conn, &keys).expect("ids");
+    let totals =
+        crate::cache::read::sessions::churn_totals(&conn, &Scope::new(&ids, None, None, None))
+            .expect("churn totals");
+    println!(
+        "churn: {} root sessions, {} files, +{} -{}",
+        totals.sessions, totals.files, totals.additions, totals.deletions
+    );
     std::fs::remove_dir_all(&dir).expect("clean up");
     assert_eq!(checked, (true, true), "the references never held still");
 }

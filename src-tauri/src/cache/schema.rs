@@ -1,15 +1,20 @@
 //! Cache schema. Only ids, dimensions and numbers: no titles, message text,
-//! tool input/output or reasoning. All times are unix ms UTC; `hour` is the
-//! UTC hour start of the fact.
+//! tool input/output, reasoning, diffs or permission/question text. All times
+//! are unix ms UTC; `hour` is the UTC hour start of the fact.
 
 use rusqlite::{Connection, OptionalExtension};
 
-pub const SCHEMA_VERSION: &str = "1";
+pub const SCHEMA_VERSION: &str = "2";
 
-/// Tables holding per-session facts, all keyed by `(service_id, session_id, ...)`.
-pub const FACT_TABLES: [&str; 9] = [
-    "usage", "prompts", "tools", "skills", "files", "events", "errors", "repeats", "hist",
+/// Tables holding per-session facts, all keyed by `(service_id, session_id, ...)`
+/// and replaced as a whole whenever the session is re-synced.
+pub const FACT_TABLES: [&str; 10] = [
+    "usage", "prompts", "tools", "skills", "files", "events", "errors", "repeats", "hist", "churn",
 ];
+
+/// Recorded live from the event stream, so a re-sync cannot rebuild it: it is
+/// only dropped with its session or service.
+pub const ATTENTION_TABLE: &str = "attention";
 
 const TABLES: &str = "
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
@@ -58,9 +63,16 @@ CREATE TABLE hist(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, hour IN
   project_id TEXT NOT NULL, metric TEXT NOT NULL, key TEXT NOT NULL, bucket INTEGER NOT NULL,
   count INTEGER NOT NULL,
   PRIMARY KEY(service_id, session_id, hour, metric, key, bucket)) WITHOUT ROWID;
+CREATE TABLE churn(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, hour INTEGER NOT NULL,
+  project_id TEXT NOT NULL, path TEXT NOT NULL, additions INTEGER NOT NULL,
+  deletions INTEGER NOT NULL, PRIMARY KEY(service_id, session_id, path)) WITHOUT ROWID;
+CREATE TABLE attention(service_id INTEGER NOT NULL, session_id TEXT NOT NULL, hour INTEGER NOT NULL,
+  project_id TEXT NOT NULL, kind TEXT NOT NULL, outcome TEXT NOT NULL, bucket INTEGER NOT NULL,
+  count INTEGER NOT NULL,
+  PRIMARY KEY(service_id, session_id, hour, kind, outcome, bucket)) WITHOUT ROWID;
 ";
 
-const ALL_TABLES: [&str; 14] = [
+const ALL_TABLES: [&str; 16] = [
     "meta",
     "service",
     "project",
@@ -75,6 +87,8 @@ const ALL_TABLES: [&str; 14] = [
     "errors",
     "repeats",
     "hist",
+    "churn",
+    "attention",
 ];
 
 fn stored_version(conn: &Connection) -> rusqlite::Result<Option<String>> {
@@ -119,7 +133,7 @@ pub fn init(conn: &mut Connection) -> rusqlite::Result<()> {
         tx.execute_batch(&format!("DROP TABLE IF EXISTS {table};"))?;
     }
     tx.execute_batch(TABLES)?;
-    for table in FACT_TABLES {
+    for table in FACT_TABLES.iter().chain(&[ATTENTION_TABLE]) {
         tx.execute_batch(&format!(
             "CREATE INDEX {table}_hour ON {table}(service_id, hour);"
         ))?;

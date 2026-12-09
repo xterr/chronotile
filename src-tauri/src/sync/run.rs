@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::stream::{self, StreamExt};
 
-use super::facts::ContextLimits;
+use super::facts::{floor_hour, Churn, ContextLimits, TurnSpan};
 use super::fold::Folder;
 use super::{Engine, Worker};
 use crate::api::client::{ApiClient, ApiError, SessionQuery, PAGE_LIMIT};
@@ -59,7 +59,10 @@ pub(super) async fn sync_session(
             _ => break,
         }
     }
-    let facts = folder.finish();
+    let mut facts = folder.finish();
+    if let Some(turns) = &facts.turns {
+        facts.churn = churn(client, &session.id, turns).await;
+    }
     let cache = cache.clone();
     blocking(move || {
         let mut conn = cache.connect()?;
@@ -68,6 +71,29 @@ pub(super) async fn sync_session(
         )?)
     })
     .await
+}
+
+/// Net lines changed over the session's turns. `None` when the API cannot
+/// tell (e.g. the turns span a location change); the session still syncs.
+async fn churn(client: &ApiClient, session_id: &str, turns: &TurnSpan) -> Option<Churn> {
+    match client.diff(session_id, &turns.first, &turns.last).await {
+        Ok(diffs) => {
+            let mut files = std::collections::BTreeMap::new();
+            for diff in diffs {
+                let lines: &mut (i64, i64) = files.entry(diff.file).or_default();
+                lines.0 += diff.additions;
+                lines.1 += diff.deletions;
+            }
+            Some(Churn {
+                hour: floor_hour(turns.last_at),
+                files,
+            })
+        }
+        Err(err) => {
+            log::debug!("no diff for a session ({})", err.kind());
+            None
+        }
+    }
 }
 
 pub(super) async fn delete_session(

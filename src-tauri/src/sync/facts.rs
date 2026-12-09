@@ -98,8 +98,29 @@ pub type ErrorKey = (i64, &'static str, String, String);
 /// `(hour, metric, key, bucket)`.
 pub type HistKey = (i64, Metric, String, i64);
 
+/// The user turns of a session that changed files: the range `GET /diff`
+/// compares. Message ids only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnSpan {
+    pub first: String,
+    pub last: String,
+    /// When the last turn was prompted (unix ms).
+    pub last_at: i64,
+}
+
+/// Net lines changed over a session's turns, from its first snapshot to its
+/// last: path -> (additions, deletions).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Churn {
+    pub hour: i64,
+    pub files: BTreeMap<String, (i64, i64)>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SessionFacts {
+    /// Set when the session changed files; filled in as `churn` by the sync.
+    pub turns: Option<TurnSpan>,
+    pub churn: Option<Churn>,
     pub usage: BTreeMap<UsageKey, Usage>,
     pub prompts: BTreeMap<i64, i64>,
     pub tools: BTreeMap<(i64, String), ToolAgg>,

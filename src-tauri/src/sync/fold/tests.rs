@@ -233,3 +233,40 @@ fn unknown_message_types_are_ignored() {
     let facts = fold(true, json!([{"type": "hologram", "id": "x"}]));
     assert_eq!(facts, SessionFacts::default());
 }
+
+#[test]
+fn a_session_that_changed_files_spans_its_first_and_last_turn() {
+    // Given three prompts and a step whose snapshot changed a file
+    let user =
+        |id: &str, at: i64| json!({"type": "user", "id": id, "text": "x", "time": {"created": at}});
+    let facts = fold(
+        true,
+        json!([
+            user("u1", H + 1),
+            assistant(json!({"snapshot": {"files": ["src/a.rs"]}})),
+            user("u2", H + 2),
+            user("u3", H + 3),
+        ]),
+    );
+    // Then the diff range runs from the first prompt to the last
+    assert_eq!(
+        facts.turns,
+        Some(crate::sync::facts::TurnSpan {
+            first: "u1".into(),
+            last: "u3".into(),
+            last_at: H + 3
+        })
+    );
+}
+
+#[test]
+fn a_session_that_changed_nothing_needs_no_diff() {
+    let facts = fold(
+        true,
+        json!([
+            {"type": "user", "id": "u1", "text": "x", "time": {"created": H}},
+            assistant(json!({"snapshot": {"files": []}})),
+        ]),
+    );
+    assert_eq!(facts.turns, None);
+}

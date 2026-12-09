@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
 
 interface StatCardProps {
   label: string
-  value: string | null
+  value: React.ReactNode | null
   hint?: string
   emphasis?: "default" | "primary"
   className?: string

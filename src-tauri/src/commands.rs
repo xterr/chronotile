@@ -8,13 +8,14 @@ use rusqlite::Connection;
 use tauri::State;
 
 use crate::cache::read::{
-    files, groups, overview, projects, reliability, series, sessions as cached, skills, tools,
-    Scope,
+    attention, files, groups, overview, projects, reliability, series, sessions as cached, skills,
+    tools, Scope,
 };
 use crate::cache::{self, Cache};
 use crate::error::{blocking, AppError, AppResult};
 use crate::service::store::ManualEntry;
 use crate::service::Service;
+use crate::sessions::running::{self, JobView};
 use crate::sessions::transcript::{self, MessagePage};
 use crate::sessions::{self, ListQuery, SessionPage};
 use crate::snapshot::{self, TraySnapshot};
@@ -115,6 +116,12 @@ range_command!(
     cached::session_costs
 );
 range_command!(get_file_stats, Vec<files::FileStat>, files::file_stats);
+range_command!(get_churn_totals, cached::ChurnTotals, cached::churn_totals);
+range_command!(
+    get_attention_stats,
+    attention::AttentionStats,
+    attention::attention_stats
+);
 
 #[tauri::command]
 pub async fn get_group_daily(
@@ -248,6 +255,17 @@ pub async fn get_session_messages(
 ) -> AppResult<MessagePage> {
     let client = state.engine.client(&service_key).await?;
     transcript::messages(&client, &session_id, cursor.as_deref(), limit).await
+}
+
+/// The session's running background jobs, live from the service.
+#[tauri::command]
+pub async fn get_session_jobs(
+    state: State<'_, AppState>,
+    service_key: String,
+    session_id: String,
+) -> AppResult<Vec<JobView>> {
+    let client = state.engine.client(&service_key).await?;
+    running::session_jobs(&client, &session_id).await
 }
 
 /// What the tray popover shows for the given services.

@@ -189,6 +189,50 @@ pub struct StructuredError {
     pub message: String,
 }
 
+/// A pending permission request or form; only its id is read.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Pending {
+    pub id: String,
+}
+
+/// One file of `GET /api/session/{id}/diff`; the patch itself is not read.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct FileDiffStat {
+    #[serde(default)]
+    pub file: String,
+    #[serde(default, deserialize_with = "lenient::int")]
+    pub additions: i64,
+    #[serde(default, deserialize_with = "lenient::int")]
+    pub deletions: i64,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+pub struct JobTime {
+    #[serde(default, deserialize_with = "lenient::int")]
+    pub started: i64,
+}
+
+/// A background job (`GET /api/experimental/job`): a shell, a subagent, …
+#[derive(Debug, Clone, Deserialize)]
+pub struct Job {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub id: String,
+    #[serde(rename = "sessionID", default)]
+    pub session_id: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub agent: Option<String>,
+    #[serde(default)]
+    pub time: JobTime,
+}
+
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
 pub struct Created {
     #[serde(default, deserialize_with = "lenient::int")]

@@ -1,5 +1,6 @@
 //! Live updates: one event stream per service (reconnecting with backoff)
-//! feeding the debounced dirty-session queue.
+//! feeding the debounced dirty-session queue, the activity window and what
+//! sessions wait on.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -11,45 +12,106 @@ use tokio::time::Instant;
 use super::dirty::DirtyQueue;
 use super::run::{delete_session, sync_session};
 use super::{Engine, Worker};
-use crate::api::client::ApiClient;
-use crate::api::events::{listen, LiveEvent};
-use crate::cache;
+use crate::api::client::{ApiClient, ApiError};
+use crate::api::events::{listen, AskKind, LiveEvent};
+use crate::cache::{self, write};
 use crate::error::{blocking, AppResult};
+use crate::hist::log_bucket;
+use crate::sync::facts::floor_hour;
 
 const MIN_BACKOFF: Duration = Duration::from_secs(2);
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 /// Placeholder deadline while nothing is pending (the branch is disabled then).
 const IDLE: Duration = Duration::from_secs(3600);
 
+/// Applies one event. The dirty receiver only closes when the worker stops,
+/// so its send errors are ignored.
+fn on_event(engine: &Arc<Engine>, worker: &Arc<Worker>, event: LiveEvent) {
+    let key = worker.def.key.as_str();
+    let attention = &engine.attention;
+    match event {
+        LiveEvent::Connected => {
+            engine.spawn_sync(key, true);
+            spawn_pending(engine, worker);
+        }
+        LiveEvent::Dirty(id) => {
+            let _ = worker.dirty.send(id);
+        }
+        LiveEvent::Step {
+            session,
+            generated,
+            at,
+        } => {
+            let _ = worker.dirty.send(session);
+            engine.activity.record(at, generated);
+            engine.signals.live_changed();
+        }
+        LiveEvent::Ended(id) => {
+            if attention.settle(key, &id) {
+                engine.signals.attention_changed();
+            }
+            let _ = worker.dirty.send(id);
+        }
+        LiveEvent::Deleted(id) => {
+            if attention.settle(key, &id) {
+                engine.signals.attention_changed();
+            }
+            spawn_delete(engine, worker, id);
+        }
+        LiveEvent::Asked {
+            session,
+            id,
+            kind,
+            at,
+        } => {
+            attention.ask(key, &session, &id, kind, at);
+            engine.signals.attention_changed();
+        }
+        LiveEvent::Answered {
+            session,
+            id,
+            kind,
+            outcome,
+            at,
+        } => {
+            let asked_at = attention
+                .answer(key, &session, &id)
+                .and_then(|resolved| resolved.asked_at);
+            engine.signals.attention_changed();
+            spawn_record(
+                engine,
+                worker,
+                Answer {
+                    session,
+                    kind,
+                    outcome,
+                    asked_at,
+                    at,
+                },
+            );
+        }
+        LiveEvent::Retry { session, attempt } => {
+            if attention.retry(key, &session, attempt) {
+                engine.signals.live_changed();
+            }
+        }
+        LiveEvent::Jobs => engine.signals.live_changed(),
+        LiveEvent::Ignored => {}
+    }
+}
+
 /// Keeps one event stream open. `server.connected` triggers an incremental
-/// sync with reconcile; on failure the service status is re-checked and the
-/// stream reconnects after 2 s, doubling up to 60 s.
+/// sync with reconcile and re-reads pending requests; on failure the service
+/// status is re-checked and the stream reconnects after 2 s, doubling up to 60 s.
 pub(super) async fn events_loop(engine: Arc<Engine>, worker: Arc<Worker>) {
     let mut backoff = MIN_BACKOFF;
     loop {
         let mut connected = false;
         let result = match ApiClient::connect(&engine.http, &worker.def.target) {
             Ok(client) => {
-                listen(&client, |event| match event {
-                    LiveEvent::Connected => {
-                        connected = true;
-                        engine.spawn_sync(&worker.def.key, true);
-                    }
-                    LiveEvent::Dirty(id) => {
-                        // The receiver only closes when the worker stops.
-                        let _ = worker.dirty.send(id);
-                    }
-                    LiveEvent::Step {
-                        session,
-                        generated,
-                        at,
-                    } => {
-                        let _ = worker.dirty.send(session);
-                        engine.activity.record(at, generated);
-                        engine.signals.live_changed();
-                    }
-                    LiveEvent::Deleted(id) => spawn_delete(&engine, &worker, id),
-                    LiveEvent::Ignored => {}
+                listen(&client, |event| {
+                    connected |= event == LiveEvent::Connected;
+                    on_event(&engine, &worker, event);
                 })
                 .await
             }
@@ -57,6 +119,10 @@ pub(super) async fn events_loop(engine: Arc<Engine>, worker: Arc<Worker>) {
         };
         if let Err(err) = result {
             log::debug!("event stream of {} ended: {err}", worker.def.name);
+        }
+        // Without a stream nothing keeps the service's requests current.
+        if engine.attention.clear(&worker.def.key) {
+            engine.signals.attention_changed();
         }
         engine.check_health(&worker.def).await;
         if connected {
@@ -86,6 +152,117 @@ fn spawn_delete(engine: &Arc<Engine>, worker: &Arc<Worker>, session_id: String) 
         match deleted {
             Ok(()) => engine.signals.data_changed(),
             Err(err) => log::warn!("could not drop a deleted session: {err}"),
+        }
+    });
+}
+
+/// Pending permission requests and questions of the running sessions.
+async fn pending_requests(client: &ApiClient) -> Result<Vec<(String, String, AskKind)>, ApiError> {
+    let mut pending = Vec::new();
+    for session in client.active_sessions().await? {
+        for (what, kind) in [
+            ("permission", AskKind::Permission),
+            ("form", AskKind::Question),
+        ] {
+            for id in client.pending(&session, what).await? {
+                pending.push((session.clone(), id, kind));
+            }
+        }
+    }
+    Ok(pending)
+}
+
+/// Re-reads what the service's sessions wait on (after a (re)connect).
+fn spawn_pending(engine: &Arc<Engine>, worker: &Arc<Worker>) {
+    let engine = engine.clone();
+    let worker = worker.clone();
+    tauri::async_runtime::spawn(async move {
+        let since = chrono::Utc::now().timestamp_millis();
+        let pending = match ApiClient::connect(&engine.http, &worker.def.target) {
+            Ok(client) => pending_requests(&client).await,
+            Err(err) => Err(err),
+        };
+        match pending {
+            Ok(pending) => {
+                engine.attention.reset(&worker.def.key, since, pending);
+                engine.signals.attention_changed();
+            }
+            Err(err) => log::warn!("pending requests could not be read ({})", err.kind()),
+        }
+    });
+}
+
+/// A resolved request, to count in the cache.
+struct Answer {
+    session: String,
+    kind: AskKind,
+    outcome: String,
+    asked_at: Option<i64>,
+    at: i64,
+}
+
+/// The session's project: from the cache, else from the API.
+async fn project_of(
+    engine: &Engine,
+    worker: &Worker,
+    service_id: i64,
+    session: &str,
+) -> AppResult<Option<String>> {
+    let cache = engine.cache.clone();
+    let id = session.to_string();
+    let cached =
+        blocking(move || Ok(cache::session_project(&cache.connect()?, service_id, &id)?)).await?;
+    if cached.is_some() {
+        return Ok(cached);
+    }
+    let client = ApiClient::connect(&engine.http, &worker.def.target)?;
+    Ok(client.session(session).await?.map(|info| info.project_id))
+}
+
+/// Counts a resolved request: kind, outcome and how long it waited, nothing else.
+fn spawn_record(engine: &Arc<Engine>, worker: &Arc<Worker>, answer: Answer) {
+    let engine = engine.clone();
+    let worker = worker.clone();
+    tauri::async_runtime::spawn(async move {
+        let recorded: AppResult<bool> = async {
+            let cache = engine.cache.clone();
+            let key = worker.def.key.clone();
+            let found =
+                blocking(move || Ok(cache::find_service_id(&cache.connect()?, &key)?)).await?;
+            // Not synced yet, or removed meanwhile.
+            let Some(service_id) = found else {
+                return Ok(false);
+            };
+            let Some(project) = project_of(&engine, &worker, service_id, &answer.session).await?
+            else {
+                return Ok(false);
+            };
+            let cache = engine.cache.clone();
+            blocking(move || {
+                let record = write::AttentionRecord {
+                    session_id: &answer.session,
+                    project_id: &project,
+                    hour: floor_hour(answer.asked_at.unwrap_or(answer.at)),
+                    kind: answer.kind.as_str(),
+                    outcome: &answer.outcome,
+                    bucket: answer
+                        .asked_at
+                        .map_or(-1, |asked| log_bucket((answer.at - asked).max(0) as f64)),
+                };
+                Ok(write::record_attention(
+                    &mut cache.connect()?,
+                    service_id,
+                    &record,
+                )?)
+            })
+            .await?;
+            Ok(true)
+        }
+        .await;
+        match recorded {
+            Ok(true) => engine.signals.data_changed(),
+            Ok(false) => {}
+            Err(err) => log::warn!("could not count a resolved request ({})", err.kind()),
         }
     });
 }

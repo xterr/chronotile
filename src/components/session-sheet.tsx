@@ -1,9 +1,11 @@
+import { useCallback } from "react"
 import {
   AlertCircle,
   Bot,
   Info,
   Shrink,
   Sparkles,
+  SquareTerminal,
   Terminal,
   User,
 } from "lucide-react"
@@ -19,9 +21,17 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useInfiniteQuery } from "@tanstack/react-query"
-import { api, type MessageView, type SessionRow } from "@/lib/api"
-import { formatCost, formatTokens } from "@/lib/format"
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
+import { useTauriEvent } from "@/hooks/use-tauri-event"
+import {
+  LIVE_CHANGED_EVENT,
+  api,
+  type JobView,
+  type MessageView,
+  type SessionRow,
+} from "@/lib/api"
+import { formatCost, formatCount, formatTokens } from "@/lib/format"
+import { elapsed } from "@/tray/text"
 import { cn } from "@/lib/utils"
 
 /** Messages per page; the API caps a page at 200. */
@@ -117,6 +127,46 @@ function Message({ message }: { message: MessageView }) {
   )
 }
 
+/** Running shells and subagents: live from the service, never stored. */
+function RunningJobs({ jobs }: { jobs: JobView[] }) {
+  return (
+    <section
+      aria-label="Background jobs"
+      className="flex flex-col gap-1 rounded-lg bg-card p-3 shadow-(--card-shadow)"
+    >
+      <h3 className="text-xs font-medium text-muted-foreground">
+        Running in the background
+      </h3>
+      <ul className="flex flex-col gap-1">
+        {jobs.map((job, index) => {
+          const Icon = job.kind === "subagent" ? Bot : SquareTerminal
+          return (
+            <li key={index} className="flex items-center gap-2 text-sm">
+              <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+              <span
+                className={cn(
+                  "min-w-0 flex-1 truncate",
+                  job.kind === "shell" && "font-mono text-xs"
+                )}
+              >
+                {job.title}
+              </span>
+              {job.agent && (
+                <Badge variant="secondary" className="h-4 px-1 text-2xs">
+                  {job.agent}
+                </Badge>
+              )}
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                {elapsed(job.started)}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
 interface SessionSheetProps {
   session: SessionRow | null
   onClose: () => void
@@ -137,7 +187,21 @@ export function SessionSheet({ session, onClose }: SessionSheetProps) {
     enabled: session !== null,
   })
 
+  const jobs = useQuery({
+    queryKey: ["sessionJobs", session?.serviceKey, session?.id],
+    queryFn: () =>
+      api.sessionJobs(session?.serviceKey ?? "", session?.id ?? ""),
+    enabled: session !== null,
+  })
+  // Shells start and stop without touching the cache; the live signal covers them.
+  const { refetch: refetchJobs } = jobs
+  const onLive = useCallback(() => {
+    if (session) void refetchJobs()
+  }, [session, refetchJobs])
+  useTauriEvent(LIVE_CHANGED_EVENT, onLive)
+
   const messages = detail.data?.pages.flatMap((page) => page.messages) ?? []
+  const churn = session?.churn
 
   return (
     <Sheet
@@ -159,11 +223,27 @@ export function SessionSheet({ session, onClose }: SessionSheetProps) {
               <>
                 {formatCost(session.cost)} · {formatTokens(session.tokens)}{" "}
                 tokens · {session.serviceName}
+                {churn && (
+                  <>
+                    {" · "}
+                    <span className="text-success tabular-nums">
+                      +{formatCount(churn.additions)}
+                    </span>{" "}
+                    <span className="text-destructive tabular-nums">
+                      −{formatCount(churn.deletions)}
+                    </span>{" "}
+                    in {formatCount(churn.files)}{" "}
+                    {churn.files === 1 ? "file" : "files"}
+                  </>
+                )}
               </>
             )}
           </SheetDescription>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 cursor-auto flex-col gap-4 overflow-y-auto p-4 select-text">
+          {jobs.data && jobs.data.length > 0 && (
+            <RunningJobs jobs={jobs.data} />
+          )}
           {detail.isLoading && (
             <div className="flex flex-col gap-3">
               <Skeleton className="h-16 w-full" />

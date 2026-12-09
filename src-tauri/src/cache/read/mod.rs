@@ -5,6 +5,7 @@
 //! therefore attribute each fact to the local date of its containing UTC
 //! hour; that small skew is accepted.
 
+pub mod attention;
 pub mod files;
 pub mod groups;
 pub mod overview;
